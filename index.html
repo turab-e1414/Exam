@@ -172,6 +172,10 @@ textarea{resize:vertical;min-height:74px}
 
 <section id="tSetup" class="view">
   <button class="back" id="tBack">← Back</button>
+  <div class="glass panel" id="savedWrap" style="display:none">
+    <h2>Saved exams</h2><p class="sub">Resume an exam or review saved submissions from this browser.</p>
+    <div id="savedList"></div>
+  </div>
   <div class="glass panel">
     <h2>Create exam</h2><p class="sub">Add your questions, then open the waiting room.</p>
     <label class="l">Exam title</label>
@@ -291,7 +295,7 @@ $('sBack').onclick=()=>show('home');
 $('goT').onclick=()=>{$('tPass').value='';show('tLogin');setTimeout(()=>$('tPass').focus(),100)};
 $('lBack').onclick=()=>show('home');
 const tryLogin=()=>{
-  if($('tPass').value===TPASS){show('tSetup')}
+  if($('tPass').value===TPASS){show('tSetup');renderSavedSessions()}
   else{toast('Wrong password','bad');$('tPass').value=''}
 };
 $('tLoginBtn').onclick=tryLogin;
@@ -328,23 +332,113 @@ function collect(){
   return{title,duration,mcq,written};
 }
 
-let tp=null,exam=null,students={},started=false,tEnd=0,tTimer=null,openId=null,roomCode='';
+let tp=null,exam=null,students={},started=false,tEnd=0,tTimer=null,openId=null,roomCode='',roomStatus='waiting';
+const STATE_DB='proctorx-teacher-state';
+let stateDbPromise=null,saveTimer=null;
+function openStateDB(){
+  if(!window.indexedDB)return Promise.reject(new Error('IndexedDB is unavailable'));
+  if(!stateDbPromise)stateDbPromise=new Promise((resolve,reject)=>{
+    const request=indexedDB.open(STATE_DB,1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('sessions',{keyPath:'roomCode'});
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error||new Error('Could not open exam storage'));
+  });
+  return stateDbPromise;
+}
+function persistTeacherState(){
+  if(!roomCode||!exam)return Promise.resolve();
+  const record={
+    roomCode,exam,started,tEnd,status:roomStatus,updatedAt:Date.now(),
+    students:Object.values(students).map(s=>({
+      id:s.id,name:s.name,state:s.state,online:s.online,warns:s.warns,
+      mcq:s.mcq,photo:s.photo,written:s.written,log:s.log,reason:s.reason
+    }))
+  };
+  return openStateDB().then(db=>new Promise((resolve,reject)=>{
+    const tx=db.transaction('sessions','readwrite');
+    tx.objectStore('sessions').put(record);
+    tx.oncomplete=resolve;
+    tx.onerror=()=>reject(tx.error||new Error('Could not save exam'));
+    tx.onabort=()=>reject(tx.error||new Error('Exam save was interrupted'));
+  }));
+}
+function queueSave(){
+  if(!roomCode||!exam)return;
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>persistTeacherState().catch(err=>{
+    console.error('Exam persistence failed',err);
+    toast('Could not save this exam on this browser','bad');
+  }),250);
+}
+function getSavedSessions(){
+  return openStateDB().then(db=>new Promise((resolve,reject)=>{
+    const tx=db.transaction('sessions','readonly');
+    const request=tx.objectStore('sessions').getAll();
+    request.onsuccess=()=>resolve(request.result.sort((a,b)=>b.updatedAt-a.updatedAt));
+    request.onerror=()=>reject(request.error||new Error('Could not read saved exams'));
+  }));
+}
+async function renderSavedSessions(){
+  try{
+    const records=await getSavedSessions(),list=$('savedList');
+    list.innerHTML='';
+    $('savedWrap').style.display=records.length?'block':'none';
+    records.forEach(record=>{
+      const label=record.exam.title+' · '+record.roomCode+' · '+record.status;
+      const button=h('button',{class:'btn sm ghost',style:'width:100%;margin:0 0 9px;text-align:left'},label);
+      button.onclick=()=>restoreTeacherSession(record);
+      list.append(button);
+    });
+  }catch(err){
+    console.error('Could not load saved exams',err);
+    toast('Could not load saved exams from this browser','bad');
+  }
+}
 function newCode(){return Array.from({length:6},()=>CH[Math.floor(Math.random()*CH.length)]).join('')}
-function createRoom(){
-  const e=collect();if(!e)return;exam=e;
-  roomCode=newCode();
-  tp=new Peer(PRE+roomCode);
-  tp.on('error',err=>{if(err.type==='unavailable-id'){tp.destroy();createRoom()}else toast('Connection error: '+err.type,'bad')});
-  tp.on('open',()=>{$('roomCode').textContent=roomCode;show('tRoom')});
+function attachTeacherPeer(){
   tp.on('connection',c=>{
     c.on('data',d=>tData(c,d));
-    c.on('close',()=>{const s=students[c.peer];if(s){s.online=false;upd(s)}});
+    c.on('close',()=>{const s=students[c.peer];if(s){s.online=false;upd(s);queueSave()}});
   });
   tp.on('call',call=>{
     const s=getS(call.peer);
     call.answer();
-    call.on('stream',st=>{s.stream=st;s.video.srcObject=st;s.video.play().catch(()=>{});if(openId===s.id)refreshModal(s)});
+    call.on('stream',st=>{s.stream=st;s.online=true;s.video.srcObject=st;s.video.play().catch(()=>{});if(openId===s.id)refreshModal(s)});
   });
+}
+function createRoom(){
+  const e=collect();if(!e)return;exam=e;
+  roomCode=newCode();roomStatus='waiting';started=false;tEnd=0;
+  tp=new Peer(PRE+roomCode);
+  tp.on('error',err=>{if(err.type==='unavailable-id'){tp.destroy();createRoom()}else toast('Connection error: '+err.type,'bad')});
+  tp.on('open',()=>{$('roomCode').textContent=roomCode;show('tRoom');queueSave()});
+  attachTeacherPeer();
+}
+function restoreTeacherSession(record){
+  exam=record.exam;roomCode=record.roomCode;started=record.started;
+  tEnd=record.tEnd;roomStatus=record.status;
+  if(roomStatus==='running'&&tEnd<=Date.now())roomStatus='finished';
+  students={};$('tiles').innerHTML='';
+  $('tiles').append(h('div',{class:'empty',id:'emptyT'},'Waiting for students to join…'));
+  (record.students||[]).forEach(saved=>{
+    const s=getS(saved.id);
+    Object.assign(s,saved,{online:false,stream:null,conn:null});
+    upd(s);
+  });
+  $('roomCode').textContent=roomCode;
+  $('stS').textContent={waiting:'Waiting',running:'Running',ended:'Ended',finished:'Finished'}[roomStatus]||'Waiting';
+  $('startAll').style.display=roomStatus==='waiting'?'inline-flex':'none';
+  $('endAll').style.display=roomStatus==='running'?'inline-flex':'none';
+  show('tRoom');
+  tp=new Peer(PRE+roomCode);
+  tp.on('error',err=>toast(err.type==='unavailable-id'?'This exam is already open in another tab':'Connection error: '+err.type,'bad'));
+  tp.on('open',()=>{});
+  attachTeacherPeer();
+  if(roomStatus==='running')updateTeacherTimer();
+  else $('tTimer').textContent=roomStatus==='waiting'?'--:--':roomStatus==='ended'?'Ended':'00:00';
+  if(roomStatus==='running'){clearInterval(tTimer);tTimer=setInterval(updateTeacherTimer,500)}
+  queueSave();
+  toast('Exam and submissions restored. Live camera feeds are not restored after a full reload.','ok');
 }
 $('openRoom').onclick=createRoom;
 $('copyCode').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(roomCode);toast('Code copied','ok')};
@@ -369,6 +463,7 @@ function upd(s){
   s.sm.textContent=s.warns?('⚠ '+s.warns+' warning'+(s.warns>1?'s':'')):'';
   $('stN').textContent=Object.keys(students).length;
   $('stD').textContent=Object.values(students).filter(x=>x.state==='done'||x.state==='left').length;
+  if(roomCode)queueSave();
 }
 function tData(c,d){
   const s=getS(c.peer);s.conn=c;s.online=true;
@@ -380,21 +475,30 @@ function tData(c,d){
   else if(d.t==='mcq'){s.mcq=d.answers}
   else if(d.t==='final'){s.mcq=d.mcq;s.photo=d.photo;s.written=d.written;s.warns=d.warns;s.state='done';logS(s,'Submitted exam — written: '+d.written)}
   else if(d.t==='terminated'){s.mcq=d.mcq;s.state='left';s.reason=d.reason;s.warns=d.warns||s.warns;logS(s,'EXAM ENDED: '+d.reason)}
-  upd(s);if(openId===s.id)refreshModal(s);
+  upd(s);queueSave();if(openId===s.id)refreshModal(s);
 }
 $('startAll').onclick=()=>{
   const list=Object.values(students).filter(s=>s.conn&&s.online);
   if(!list.length){toast('No student has joined yet','bad');return}
-  started=true;tEnd=Date.now()+exam.duration*60000;
+  started=true;roomStatus='running';tEnd=Date.now()+exam.duration*60000;
   const pub={title:exam.title,duration:exam.duration,mcq:exam.mcq.map(({q,o})=>({q,o})),written:exam.written};
   list.forEach(s=>{s.conn.send({t:'start',exam:pub});s.state='exam';upd(s);logS(s,'Exam started')});
   $('stS').textContent='Running';$('startAll').style.display='none';$('endAll').style.display='inline-flex';
-  tTimer=setInterval(()=>{const r=(tEnd-Date.now())/1000;$('tTimer').textContent=fmt(r);if(r<=0){clearInterval(tTimer);$('stS').textContent='Finished'}},500);
+  clearInterval(tTimer);tTimer=setInterval(updateTeacherTimer,500);queueSave();
 };
 $('endAll').onclick=()=>{
   Object.values(students).forEach(s=>s.conn&&s.online&&s.conn.send({t:'end'}));
-  $('stS').textContent='Ended';clearInterval(tTimer);toast('End signal sent to all students','ok');
+  roomStatus='ended';$('stS').textContent='Ended';clearInterval(tTimer);queueSave();toast('End signal sent to all students','ok');
 };
+function updateTeacherTimer(){
+  if(roomStatus!=='running')return;
+  const remaining=(tEnd-Date.now())/1000;
+  $('tTimer').textContent=fmt(remaining);
+  if(remaining<=0){
+    roomStatus='finished';$('stS').textContent='Finished';
+    $('endAll').style.display='none';clearInterval(tTimer);queueSave();
+  }
+}
 
 function openModal(id){openId=id;refreshModal(students[id]);$('modal').classList.add('on')}
 function closeModal(){openId=null;$('modal').classList.remove('on');$('mbox').innerHTML=''}
@@ -573,6 +677,10 @@ $('capBtn').onclick=()=>{
   clearInterval(capId);capping=false;$('cap').classList.remove('on');
   finalize(data,'ok','Your written answer photo and MCQ answers were sent to the teacher.');
 };
+window.addEventListener('pagehide',()=>{
+  clearTimeout(saveTimer);
+  persistTeacherState().catch(err=>console.error('Could not save exam while leaving the page',err));
+});
 </script>
 </body>
 </html>
