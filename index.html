@@ -468,8 +468,20 @@ function upd(s){
 function tData(c,d){
   const s=getS(c.peer);s.conn=c;s.online=true;
   if(d.t==='hello'){
-    if(started){c.send({t:'late'});return}
-    s.name=d.name;s.state='lobby';logS(s,'Joined the waiting room');
+    s.name=d.name;
+    if(roomStatus==='running'){
+      const remainingMs=tEnd-Date.now();
+      if(remainingMs<=0){
+        updateTeacherTimer();s.online=false;c.send({t:'closed'});upd(s);queueSave();return;
+      }
+      s.state='exam';logS(s,'Joined the exam after it started');
+      const pub={title:exam.title,duration:exam.duration,mcq:exam.mcq.map(({q,o})=>({q,o})),written:exam.written,remainingMs};
+      c.send({t:'start',exam:pub});
+    }else if(roomStatus==='ended'||roomStatus==='finished'){
+      s.online=false;c.send({t:'closed'});upd(s);queueSave();return;
+    }else{
+      s.state='lobby';logS(s,'Joined the waiting room');
+    }
   }else if(d.t==='away'){s.state='away';logS(s,'Left exam screen: '+d.reason)}
   else if(d.t==='back'){s.state='exam';s.warns=d.n;logS(s,'Returned to exam (warning '+d.n+')')}
   else if(d.t==='mcq'){s.mcq=d.answers}
@@ -527,14 +539,20 @@ function refreshModal(s){
   b.append(h('h3',{style:'margin-top:20px'},'Activity log'),h('div',{class:'log'},s.log.length?s.log.map(l=>h('div',{},l.t+' — '+l.m)):h('div',{},'No activity yet')));
 }
 
-let peer=null,conn=null,stream=null,sExamData=null,answers=[],endsAt=0,active=false,finished=false,awayAt=null,awayReason='',warns=0,tickId=null,capId=null,capping=false,capStart=0,wake=null,writtenState='na';
+let peer=null,conn=null,stream=null,sExamData=null,answers=[],endsAt=0,active=false,finished=false,awayAt=null,awayReason='',warns=0,tickId=null,capId=null,capping=false,capStart=0,wake=null,writtenState='na',fullscreenRequired=false;
 const fsOK=!!(document.documentElement.requestFullscreen&&document.fullscreenEnabled);
 
 $('joinBtn').onclick=async()=>{
   const name=$('sName').value.trim(),code=$('sCode').value.trim().toUpperCase();
   if(!name){toast('Enter your name','bad');return}
   if(code.length<6){toast('Enter the 6-character exam code','bad');return}
-  if(fsOK){try{await document.documentElement.requestFullscreen()}catch(e){}}
+  fullscreenRequired=false;
+  if(fsOK){
+    try{
+      await document.documentElement.requestFullscreen();
+      fullscreenRequired=!!document.fullscreenElement;
+    }catch(e){toast('Fullscreen is unavailable; joining without fullscreen lock.','bad')}
+  }
   const facing=document.querySelector('input[name=cam]:checked').value;
   try{
     try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:true})}
@@ -564,13 +582,26 @@ $('joinBtn').onclick=async()=>{
 function sData(d){
   if(d.t==='start')beginExam(d.exam);
   else if(d.t==='end'&&active)autoFinish('Teacher ended the exam');
-  else if(d.t==='late'){toast('This exam has already started','bad');location.reload()}
+  else if(d.t==='closed'||d.t==='late')rejectJoin('This exam has ended and is no longer accepting students.');
+}
+
+function rejectJoin(message){
+  if(conn){conn.close();conn=null}
+  if(peer){peer.destroy();peer=null}
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  $('joinBtn').disabled=false;$('joinBtn').textContent='Allow camera & join';
+  if(document.fullscreenElement)document.exitFullscreen();
+  show('sJoin');toast(message,'bad');
 }
 
 function beginExam(e){
   sExamData=e;answers=new Array(e.mcq.length).fill(-1);finished=false;warns=0;awayAt=null;
+  if(fullscreenRequired&&!document.fullscreenElement){
+    fullscreenRequired=false;
+    toast('Fullscreen closed during camera setup; continuing without fullscreen lock.','bad');
+  }
   writtenState=e.written.length?'pending':'na';
-  endsAt=Date.now()+e.duration*60000;
+  endsAt=Date.now()+(Number.isFinite(e.remainingMs)?Math.max(1,e.remainingMs):e.duration*60000);
   $('exTitle').textContent=e.title;
   $('exSub').textContent=e.mcq.length+' MCQ · '+e.written.length+' written';
   const m=$('exMcq');m.innerHTML='';
@@ -596,7 +627,7 @@ function beginExam(e){
 function awayNow(){
   if(document.hidden)return 'You switched to another tab or app';
   if(!document.hasFocus())return 'The exam window lost focus';
-  if(fsOK&&!document.fullscreenElement)return 'You exited fullscreen mode';
+  if(fullscreenRequired&&!document.fullscreenElement)return 'You exited fullscreen mode';
   const t=stream&&stream.getVideoTracks()[0];
   if(!t||t.readyState!=='live')return 'Your camera was turned off';
   return '';
