@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ProctorX — Secure Exam</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--bg:#07060f;--card:rgba(255,255,255,.055);--bd:rgba(255,255,255,.11);--tx:#eef0ff;--mut:#9aa0c3;--a:#7c5cff;--b:#00d4ff;--ok:#2ee6a6;--bad:#ff4d6d;--warn:#ffb020;--r:20px}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{min-height:100%}
+body{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--tx);overflow-x:hidden;line-height:1.5}
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:radial-gradient(1200px 600px at 50% -10%,#1a1440 0,transparent 60%)}
+.orb{position:absolute;border-radius:50%;filter:blur(90px);opacity:.5;animation:fl 18s ease-in-out infinite}
+.o1{width:420px;height:420px;background:#6d4aff;top:-120px;left:-100px}
+.o2{width:380px;height:380px;background:#00c2ff;bottom:-120px;right:-80px;animation-delay:-6s}
+.o3{width:300px;height:300px;background:#ff3d9a;top:45%;left:55%;opacity:.25;animation-delay:-11s}
+@keyframes fl{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(60px,-50px) scale(1.15)}}
+main{max-width:1100px;margin:0 auto;padding:28px 18px 80px}
+.view{display:none;animation:in .45s ease}
+.view.on{display:block}
+@keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:34px}
+.logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(135deg,var(--a),var(--b));display:grid;place-items:center;font-weight:800;box-shadow:0 8px 30px rgba(124,92,255,.5)}
+.brand b{font-size:20px;letter-spacing:.3px}
+.hero{text-align:center;margin:30px 0 44px}
+.hero h1{font-size:clamp(34px,6vw,60px);font-weight:800;line-height:1.08;letter-spacing:-1.5px;background:linear-gradient(120deg,#fff 20%,#b6a8ff 55%,#7fe4ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--mut);max-width:560px;margin:16px auto 0;font-size:17px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;max-width:760px;margin:0 auto}
+.glass{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.role{padding:30px;cursor:pointer;transition:.25s;text-align:left}
+.role:hover{transform:translateY(-6px);border-color:rgba(124,92,255,.6);box-shadow:0 25px 70px rgba(124,92,255,.25)}
+.role .ic{width:54px;height:54px;border-radius:16px;display:grid;place-items:center;font-size:26px;margin-bottom:18px;background:linear-gradient(135deg,rgba(124,92,255,.3),rgba(0,212,255,.2))}
+.role h3{font-size:22px;margin-bottom:6px}
+.role p{color:var(--mut);font-size:14.5px}
+.panel{padding:26px;margin-bottom:20px}
+h2{font-size:26px;letter-spacing:-.5px;margin-bottom:4px}
+.sub{color:var(--mut);font-size:14.5px;margin-bottom:20px}
+label.l{display:block;font-size:12.5px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.8px;margin:14px 0 7px}
+input,textarea,select{width:100%;background:rgba(255,255,255,.06);border:1px solid var(--bd);color:var(--tx);border-radius:13px;padding:13px 15px;font:inherit;font-size:15px;outline:none;transition:.2s}
+select option{background:#14122b}
+input:focus,textarea:focus,select:focus{border-color:var(--a);box-shadow:0 0 0 4px rgba(124,92,255,.2)}
+textarea{resize:vertical;min-height:74px}
+.row{display:flex;gap:14px;flex-wrap:wrap}
+.row>*{flex:1;min-width:140px}
+.btn{border:0;cursor:pointer;font:inherit;font-weight:600;font-size:15px;color:#fff;padding:14px 24px;border-radius:14px;background:linear-gradient(135deg,var(--a),#5a7bff 60%,var(--b));box-shadow:0 10px 30px rgba(110,90,255,.4);transition:.2s;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{transform:translateY(-2px);filter:brightness(1.1)}
+.btn:disabled{opacity:.45;pointer-events:none}
+.btn.ghost{background:rgba(255,255,255,.07);box-shadow:none;border:1px solid var(--bd)}
+.btn.red{background:linear-gradient(135deg,#ff4d6d,#ff7a45);box-shadow:0 10px 30px rgba(255,77,109,.35)}
+.btn.sm{padding:9px 14px;font-size:13px;border-radius:11px}
+.btn.big{width:100%;padding:17px;font-size:17px}
+.qcard{background:rgba(255,255,255,.04);border:1px solid var(--bd);border-radius:18px;padding:20px;margin-top:16px}
+.qhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.x{background:rgba(255,77,109,.15);color:var(--bad);border:0;width:30px;height:30px;border-radius:9px;cursor:pointer;font-size:14px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
+.opt{display:flex;align-items:center;gap:10px}
+.opt span{width:32px;height:32px;flex:none;border-radius:10px;background:rgba(124,92,255,.25);display:grid;place-items:center;font-weight:700;font-size:13px}
+.tag{font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:99px;background:rgba(0,212,255,.15);color:var(--b);letter-spacing:.6px}
+.tag.w{background:rgba(255,176,32,.15);color:var(--warn)}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.back{background:none;border:0;color:var(--mut);cursor:pointer;font:inherit;margin-bottom:14px}
+.codebox{text-align:center;padding:26px}
+.code{font-size:clamp(40px,9vw,68px);font-weight:800;letter-spacing:10px;background:linear-gradient(120deg,#fff,#a99bff,#6fe0ff);-webkit-background-clip:text;background-clip:text;color:transparent;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:20px}
+.stat{padding:18px}
+.stat small{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.8px}
+.stat div{font-size:28px;font-weight:800;margin-top:4px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.tile{position:relative;border-radius:18px;overflow:hidden;background:#0d0b20;border:1px solid var(--bd);cursor:pointer;transition:.25s;aspect-ratio:4/3}
+.tile:hover{transform:translateY(-4px);border-color:var(--a)}
+.tile video{width:100%;height:100%;object-fit:cover;background:#05040c}
+.tile.away{border-color:var(--bad);box-shadow:0 0 0 3px rgba(255,77,109,.35),0 0 40px rgba(255,77,109,.35);animation:pl 1s infinite}
+@keyframes pl{50%{box-shadow:0 0 0 3px rgba(255,77,109,.7),0 0 50px rgba(255,77,109,.6)}}
+.tinfo{position:absolute;left:0;right:0;bottom:0;padding:30px 12px 11px;background:linear-gradient(transparent,rgba(0,0,0,.85));display:flex;justify-content:space-between;align-items:flex-end;gap:8px}
+.tinfo b{font-size:14.5px}
+.tinfo small{display:block;color:#ffb3c0;font-size:11.5px}
+.chip{font-size:11px;font-weight:700;padding:4px 10px;border-radius:99px;white-space:nowrap;background:rgba(255,255,255,.14)}
+.chip.ok{background:rgba(46,230,166,.2);color:var(--ok)}
+.chip.bad{background:rgba(255,77,109,.22);color:var(--bad)}
+.chip.warn{background:rgba(255,176,32,.2);color:var(--warn)}
+.chip.info{background:rgba(0,212,255,.2);color:var(--b)}
+.empty{text-align:center;color:var(--mut);padding:50px 10px;grid-column:1/-1}
+.pulse{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-right:7px;animation:pp 1.4s infinite}
+@keyframes pp{0%{box-shadow:0 0 0 0 rgba(46,230,166,.7)}100%{box-shadow:0 0 0 12px transparent}}
+.camprev{border-radius:18px;overflow:hidden;background:#000;aspect-ratio:4/3;max-width:420px;margin:0 auto 18px;border:1px solid var(--bd)}
+.camprev video{width:100%;height:100%;object-fit:cover}
+.seg{display:flex;gap:10px}
+.seg label{flex:1;position:relative}
+.seg input{position:absolute;opacity:0}
+.seg span{display:block;text-align:center;padding:13px;border-radius:13px;border:1px solid var(--bd);background:rgba(255,255,255,.05);cursor:pointer;font-weight:600;font-size:14px;transition:.2s}
+.seg input:checked+span{background:linear-gradient(135deg,rgba(124,92,255,.5),rgba(0,212,255,.3));border-color:var(--a)}
+.rules{list-style:none;margin:6px 0 4px}
+.rules li{padding:9px 0 9px 32px;position:relative;color:#cdd1f5;font-size:14.5px}
+.rules li:before{content:"⚡";position:absolute;left:0}
+.topbar{position:sticky;top:10px;z-index:20;padding:14px 18px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.timer{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:1px}
+.timer.low{color:var(--bad);animation:pl2 1s infinite}
+@keyframes pl2{50%{opacity:.5}}
+.qtext{font-size:17px;font-weight:500;margin:8px 0 14px;white-space:pre-wrap}
+.choices{display:grid;gap:10px}
+.choice{display:flex;align-items:center;gap:14px;text-align:left;width:100%;padding:14px 16px;border-radius:14px;border:1px solid var(--bd);background:rgba(255,255,255,.05);color:var(--tx);font:inherit;font-size:15.5px;cursor:pointer;transition:.18s}
+.choice:hover{background:rgba(255,255,255,.1)}
+.choice .lt{width:34px;height:34px;flex:none;border-radius:11px;background:rgba(255,255,255,.1);display:grid;place-items:center;font-weight:700}
+.choice.sel{background:linear-gradient(135deg,rgba(124,92,255,.45),rgba(0,212,255,.25));border-color:var(--a);box-shadow:0 6px 24px rgba(124,92,255,.3)}
+.choice.sel .lt{background:var(--a)}
+.note{display:flex;gap:12px;padding:14px 16px;border-radius:14px;background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.3);color:#ffd48a;font-size:14px;margin-top:16px}
+.pip{position:fixed;right:14px;bottom:14px;width:118px;aspect-ratio:3/4;border-radius:16px;overflow:hidden;border:2px solid var(--ok);z-index:30;box-shadow:0 10px 40px rgba(0,0,0,.6);background:#000}
+.pip video{width:100%;height:100%;object-fit:cover}
+.pip i{position:absolute;top:7px;left:7px;font-style:normal;font-size:10px;font-weight:700;background:rgba(0,0,0,.65);padding:3px 8px;border-radius:99px;color:var(--ok)}
+.ov{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:20px;text-align:center}
+.ov.on{display:flex}
+#away{background:rgba(60,0,15,.93);backdrop-filter:blur(10px)}
+#away .big{font-size:150px;font-weight:800;line-height:1;color:var(--bad);text-shadow:0 0 60px rgba(255,77,109,.8)}
+#away h2{font-size:32px;margin:14px 0 8px}
+#away p{color:#ffc2cd;max-width:420px}
+#cap{background:rgba(5,4,15,.96);flex-direction:column;gap:18px}
+#cap.on{display:flex}
+.capbox{position:relative;width:min(92vw,560px);aspect-ratio:4/3;border-radius:22px;overflow:hidden;border:2px solid var(--warn);background:#000}
+.capbox video{width:100%;height:100%;object-fit:cover}
+.capbar{position:absolute;top:0;left:0;height:5px;background:linear-gradient(90deg,var(--warn),var(--bad));width:100%;transform-origin:left}
+.capn{position:absolute;top:14px;right:16px;font-size:40px;font-weight:800;color:var(--warn);text-shadow:0 2px 20px #000}
+#modal{background:rgba(4,3,12,.8);backdrop-filter:blur(8px);align-items:flex-start;overflow-y:auto}
+.mbox{width:min(760px,100%);margin:20px auto;padding:24px;text-align:left}
+.mbox video{width:100%;max-height:340px;object-fit:cover;border-radius:16px;background:#000;margin:14px 0}
+.mbox img{width:100%;border-radius:14px;margin-top:10px;border:1px solid var(--bd)}
+.log{max-height:160px;overflow:auto;font-size:13.5px;color:#cdd1f5}
+.log div{padding:6px 0;border-bottom:1px solid var(--bd)}
+.rv{padding:10px 12px;border-radius:12px;margin-top:8px;font-size:14px;background:rgba(255,255,255,.05)}
+.rv.good{border-left:4px solid var(--ok)}
+.rv.wrong{border-left:4px solid var(--bad)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,30px);padding:13px 22px;border-radius:14px;background:#1b1838;border:1px solid var(--bd);opacity:0;pointer-events:none;transition:.3s;z-index:200;font-size:14.5px}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.bad{border-color:var(--bad)}
+#toast.ok{border-color:var(--ok)}
+.done{text-align:center;padding:50px 24px;max-width:560px;margin:40px auto}
+.done .em{font-size:64px;margin-bottom:10px}
+.sum{display:grid;gap:10px;margin-top:22px;text-align:left}
+.sum div{display:flex;justify-content:space-between;padding:13px 16px;border-radius:13px;background:rgba(255,255,255,.05)}
+.noselect{user-select:none;-webkit-user-select:none}
+.spin{width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,255,255,.15);border-top-color:var(--b);animation:sp 1s linear infinite;margin:0 auto 18px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="bg"><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i></div>
+<main>
+
+<section id="home" class="view on">
+  <div class="brand"><div class="logo">P</div><b>ProctorX</b></div>
+  <div class="hero">
+    <h1>Secure live exams.<br>Zero shortcuts.</h1>
+    <p>Real-time camera proctoring, focus lock and photo-verified written submissions — all in your browser.</p>
+  </div>
+  <div class="grid2">
+    <div class="glass role" id="goT"><div class="ic">🎓</div><h3>I'm a Teacher</h3><p>Create an exam, watch every student live and start when everyone is ready.</p></div>
+    <div class="glass role" id="goS"><div class="ic">✍️</div><h3>I'm a Student</h3><p>Join with your exam code, keep your camera on and stay focused.</p></div>
+  </div>
+</section>
+
+<section id="tLogin" class="view">
+  <button class="back" id="lBack">← Back</button>
+  <div class="glass panel" style="max-width:460px;margin:0 auto">
+    <h2>Teacher login</h2><p class="sub">Enter the teacher password to continue.</p>
+    <label class="l">Password</label>
+    <input id="tPass" type="password" inputmode="numeric" placeholder="••••••" autocomplete="off" style="text-align:center;letter-spacing:8px;font-size:20px;font-weight:700">
+    <button class="btn big" id="tLoginBtn" style="margin-top:18px">Unlock →</button>
+  </div>
+</section>
+
+<section id="tSetup" class="view">
+  <button class="back" id="tBack">← Back</button>
+  <div class="glass panel">
+    <h2>Create exam</h2><p class="sub">Add your questions, then open the waiting room.</p>
+    <label class="l">Exam title</label>
+    <input id="eTitle" placeholder="e.g. Physics Midterm">
+    <label class="l">Duration (minutes)</label>
+    <input id="eDur" type="number" min="1" value="30">
+  </div>
+  <div class="glass panel">
+    <div class="bar"><div><h2>MCQ questions</h2><p class="sub" style="margin:0">Students tap one option per question.</p></div><button class="btn sm ghost" id="addM">＋ Add MCQ</button></div>
+    <div id="mcqList"></div>
+  </div>
+  <div class="glass panel">
+    <div class="bar"><div><h2>Written questions</h2><p class="sub" style="margin:0">Students write on paper and show it on camera.</p></div><button class="btn sm ghost" id="addW">＋ Add written</button></div>
+    <div id="wList"></div>
+  </div>
+  <button class="btn big" id="openRoom">Open waiting room →</button>
+</section>
+
+<section id="tRoom" class="view">
+  <div class="brand"><div class="logo">P</div><b>Live Control Room</b></div>
+  <div class="glass codebox">
+    <small style="color:var(--mut);letter-spacing:1px">EXAM CODE — SHARE WITH STUDENTS</small>
+    <div class="code" id="roomCode">------</div>
+    <button class="btn sm ghost" id="copyCode">Copy code</button>
+  </div>
+  <div class="stats" style="margin-top:20px">
+    <div class="glass stat"><small>Students</small><div id="stN">0</div></div>
+    <div class="glass stat"><small>Status</small><div id="stS" style="font-size:20px;padding-top:6px">Waiting</div></div>
+    <div class="glass stat"><small>Time left</small><div id="tTimer">--:--</div></div>
+    <div class="glass stat"><small>Submitted</small><div id="stD">0</div></div>
+  </div>
+  <div class="bar" style="margin-bottom:18px">
+    <button class="btn" id="startAll">▶ Start exam for everyone</button>
+    <button class="btn red" id="endAll" style="display:none">■ End exam now</button>
+  </div>
+  <div class="tiles" id="tiles"><div class="empty" id="emptyT">Waiting for students to join…</div></div>
+</section>
+
+<section id="sJoin" class="view">
+  <button class="back" id="sBack">← Back</button>
+  <div class="glass panel" style="max-width:560px;margin:0 auto">
+    <h2>Join exam</h2><p class="sub">Camera and microphone access is required.</p>
+    <label class="l">Your full name</label>
+    <input id="sName" placeholder="Your name" autocomplete="name">
+    <label class="l">Exam code</label>
+    <input id="sCode" placeholder="ABC123" maxlength="6" style="text-transform:uppercase;letter-spacing:6px;font-weight:700;font-size:20px;text-align:center">
+    <label class="l">Camera</label>
+    <div class="seg">
+      <label><input type="radio" name="cam" value="user" checked><span>🤳 Front</span></label>
+      <label><input type="radio" name="cam" value="environment"><span>📷 Back</span></label>
+    </div>
+    <ul class="rules" style="margin-top:18px">
+      <li>Camera must stay on for the whole exam.</li>
+      <li>Leaving the exam screen for more than 5 seconds ends your exam.</li>
+      <li>Written answers need a photo within 5 seconds of pressing submit.</li>
+    </ul>
+    <button class="btn big" id="joinBtn" style="margin-top:14px">Allow camera & join</button>
+  </div>
+</section>
+
+<section id="sLobby" class="view">
+  <div class="glass done">
+    <div class="spin"></div>
+    <h2>You're in the waiting room</h2>
+    <p class="sub" style="margin-top:8px">Hold on — the exam begins when your teacher presses start. Do not leave this screen.</p>
+    <div class="camprev" style="margin-top:22px"><video id="lobbyVid" autoplay muted playsinline></video></div>
+    <span class="chip ok"><span class="pulse"></span>Camera live</span>
+  </div>
+</section>
+
+<section id="sExam" class="view noselect">
+  <div class="glass topbar">
+    <div><b id="exTitle" style="font-size:18px"></b><div style="font-size:12.5px;color:var(--mut)" id="exSub"></div></div>
+    <div style="display:flex;gap:12px;align-items:center">
+      <span class="chip ok" id="exChip"><span class="pulse"></span>Monitored</span>
+      <div class="timer" id="exTimer">00:00</div>
+    </div>
+  </div>
+  <div id="mcqWrap"><h2 style="margin:6px 0 0">Part A · MCQ</h2><div id="exMcq"></div></div>
+  <div id="wrWrap" style="margin-top:34px"><h2 style="margin:6px 0 0">Part B · Written</h2><p class="sub">Write each answer on paper and keep it in front of the camera.</p><div id="exW"></div>
+    <div class="note"><span>📸</span><span>When you finish writing, press the submit button. You will have <b>5 seconds</b> to capture a photo of your answer sheet. If you miss it, the written part will not be submitted.</span></div>
+  </div>
+  <button class="btn big" id="submitBtn" style="margin-top:24px"></button>
+  <div class="pip"><i>● LIVE</i><video id="pipVid" autoplay muted playsinline></video></div>
+</section>
+
+<section id="sDone" class="view">
+  <div class="glass done">
+    <div class="em" id="dEm">✅</div>
+    <h2 id="dTitle">Exam submitted</h2>
+    <p class="sub" id="dMsg" style="margin-top:8px"></p>
+    <div class="sum" id="dSum"></div>
+  </div>
+</section>
+</main>
+
+<div class="ov" id="away"><div><div class="big" id="awayN">5</div><h2>Return to the exam!</h2><p id="awayWhy"></p></div></div>
+<div class="ov" id="cap">
+  <h2 style="color:var(--warn)">Capture your written answer now</h2>
+  <div class="capbox"><video id="capVid" autoplay muted playsinline></video><div class="capbar" id="capBar"></div><div class="capn" id="capN">5</div></div>
+  <button class="btn big" id="capBtn" style="max-width:420px">📸 Capture & submit</button>
+</div>
+<div class="ov" id="modal"><div class="glass mbox" id="mbox"></div></div>
+<div id="toast"></div>
+
+<script>
+const $=i=>document.getElementById(i);
+const h=(t,a={},...k)=>{const e=document.createElement(t);for(const x in a){if(x==='class')e.className=a[x];else if(x.startsWith('on'))e.addEventListener(x.slice(2),a[x]);else e.setAttribute(x,a[x])}k.flat().forEach(c=>e.append(c instanceof Node?c:document.createTextNode(c)));return e};
+const show=id=>{document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===id));window.scrollTo(0,0)};
+const toast=(m,k)=>{const t=$('toast');t.textContent=m;t.className='show '+(k||'');clearTimeout(toast.x);toast.x=setTimeout(()=>t.className='',3400)};
+const fmt=s=>{s=Math.max(0,Math.ceil(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const LET='ABCD',CH='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',PRE='sxexam-',GRACE=5000,TPASS='141414';
+
+$('goS').onclick=()=>show('sJoin');
+$('tBack').onclick=()=>show('home');
+$('sBack').onclick=()=>show('home');
+$('goT').onclick=()=>{$('tPass').value='';show('tLogin');setTimeout(()=>$('tPass').focus(),100)};
+$('lBack').onclick=()=>show('home');
+const tryLogin=()=>{
+  if($('tPass').value===TPASS){show('tSetup')}
+  else{toast('Wrong password','bad');$('tPass').value=''}
+};
+$('tLoginBtn').onclick=tryLogin;
+$('tPass').addEventListener('keydown',e=>{if(e.key==='Enter')tryLogin()});
+
+const mcqList=$('mcqList'),wList=$('wList');
+const renum=()=>{[...mcqList.children].forEach((d,i)=>d.querySelector('.n').textContent=i+1);[...wList.children].forEach((d,i)=>d.querySelector('.n').textContent=i+1)};
+function addMcq(){
+  const d=h('div',{class:'qcard'});
+  d.innerHTML=`<div class="qhead"><b>MCQ <span class="n"></span></b><button class="x">✕</button></div>
+  <textarea class="q" placeholder="Type the question"></textarea>
+  <div class="opts">${[0,1,2,3].map(i=>`<label class="opt"><span>${LET[i]}</span><input placeholder="Option ${LET[i]}"></label>`).join('')}</div>
+  <label class="l">Correct answer</label>
+  <select class="c"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select>`;
+  d.querySelector('.x').onclick=()=>{d.remove();renum()};
+  mcqList.append(d);renum();
+}
+function addW(){
+  const d=h('div',{class:'qcard'});
+  d.innerHTML=`<div class="qhead"><b>Written <span class="n"></span></b><button class="x">✕</button></div><textarea class="q" placeholder="Type the written question"></textarea>`;
+  d.querySelector('.x').onclick=()=>{d.remove();renum()};
+  wList.append(d);renum();
+}
+$('addM').onclick=addMcq;$('addW').onclick=addW;
+addMcq();addW();
+
+function collect(){
+  const title=$('eTitle').value.trim()||'Untitled exam';
+  const duration=Math.max(1,parseInt($('eDur').value)||30);
+  const mcq=[...mcqList.children].map(d=>({q:d.querySelector('.q').value.trim(),o:[...d.querySelectorAll('.opts input')].map(i=>i.value.trim()),c:+d.querySelector('.c').value})).filter(x=>x.q);
+  for(const m of mcq){if(m.o.some(o=>!o)){toast('Fill all four options of every MCQ','bad');return null}}
+  const written=[...wList.children].map(d=>d.querySelector('.q').value.trim()).filter(Boolean);
+  if(!mcq.length&&!written.length){toast('Add at least one question','bad');return null}
+  return{title,duration,mcq,written};
+}
+
+let tp=null,exam=null,students={},started=false,tEnd=0,tTimer=null,openId=null,roomCode='';
+function newCode(){return Array.from({length:6},()=>CH[Math.floor(Math.random()*CH.length)]).join('')}
+function createRoom(){
+  const e=collect();if(!e)return;exam=e;
+  roomCode=newCode();
+  tp=new Peer(PRE+roomCode);
+  tp.on('error',err=>{if(err.type==='unavailable-id'){tp.destroy();createRoom()}else toast('Connection error: '+err.type,'bad')});
+  tp.on('open',()=>{$('roomCode').textContent=roomCode;show('tRoom')});
+  tp.on('connection',c=>{
+    c.on('data',d=>tData(c,d));
+    c.on('close',()=>{const s=students[c.peer];if(s){s.online=false;upd(s)}});
+  });
+  tp.on('call',call=>{
+    const s=getS(call.peer);
+    call.answer();
+    call.on('stream',st=>{s.stream=st;s.video.srcObject=st;s.video.play().catch(()=>{});if(openId===s.id)refreshModal(s)});
+  });
+}
+$('openRoom').onclick=createRoom;
+$('copyCode').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(roomCode);toast('Code copied','ok')};
+
+function getS(id){
+  if(students[id])return students[id];
+  const video=h('video',{autoplay:'',muted:'',playsinline:''});video.muted=true;
+  const nm=h('b',{},'Joining…'),sm=h('small'),chip=h('span',{class:'chip'},'Connecting');
+  const tile=h('div',{class:'tile',onclick:()=>openModal(id)},video,h('div',{class:'tinfo'},h('div',{},nm,sm),chip));
+  const s={id,name:'Joining…',state:'lobby',online:true,warns:0,mcq:[],photo:null,written:null,log:[],tile,video,nm,sm,chip,stream:null,conn:null};
+  students[id]=s;$('emptyT').style.display='none';$('tiles').append(tile);upd(s);return s;
+}
+function logS(s,m){s.log.unshift({t:new Date().toLocaleTimeString(),m});if(openId===s.id)refreshModal(s)}
+function score(s){let n=0;exam.mcq.forEach((q,i)=>{if(s.mcq&&s.mcq[i]===q.c)n++});return n}
+function upd(s){
+  s.nm.textContent=s.name;
+  s.tile.classList.toggle('away',s.state==='away');
+  const map={lobby:['In lobby','info'],exam:['Writing','ok'],away:['AWAY!','bad'],done:['Submitted','ok'],left:['Left exam','bad']};
+  const m=map[s.state]||['','' ];
+  s.chip.textContent=s.online||s.state==='done'||s.state==='left'?m[0]:'Offline';
+  s.chip.className='chip '+(s.online||s.state==='done'||s.state==='left'?m[1]:'warn');
+  s.sm.textContent=s.warns?('⚠ '+s.warns+' warning'+(s.warns>1?'s':'')):'';
+  $('stN').textContent=Object.keys(students).length;
+  $('stD').textContent=Object.values(students).filter(x=>x.state==='done'||x.state==='left').length;
+}
+function tData(c,d){
+  const s=getS(c.peer);s.conn=c;s.online=true;
+  if(d.t==='hello'){
+    if(started){c.send({t:'late'});return}
+    s.name=d.name;s.state='lobby';logS(s,'Joined the waiting room');
+  }else if(d.t==='away'){s.state='away';logS(s,'Left exam screen: '+d.reason)}
+  else if(d.t==='back'){s.state='exam';s.warns=d.n;logS(s,'Returned to exam (warning '+d.n+')')}
+  else if(d.t==='mcq'){s.mcq=d.answers}
+  else if(d.t==='final'){s.mcq=d.mcq;s.photo=d.photo;s.written=d.written;s.warns=d.warns;s.state='done';logS(s,'Submitted exam — written: '+d.written)}
+  else if(d.t==='terminated'){s.mcq=d.mcq;s.state='left';s.reason=d.reason;s.warns=d.warns||s.warns;logS(s,'EXAM ENDED: '+d.reason)}
+  upd(s);if(openId===s.id)refreshModal(s);
+}
+$('startAll').onclick=()=>{
+  const list=Object.values(students).filter(s=>s.conn&&s.online);
+  if(!list.length){toast('No student has joined yet','bad');return}
+  started=true;tEnd=Date.now()+exam.duration*60000;
+  const pub={title:exam.title,duration:exam.duration,mcq:exam.mcq.map(({q,o})=>({q,o})),written:exam.written};
+  list.forEach(s=>{s.conn.send({t:'start',exam:pub});s.state='exam';upd(s);logS(s,'Exam started')});
+  $('stS').textContent='Running';$('startAll').style.display='none';$('endAll').style.display='inline-flex';
+  tTimer=setInterval(()=>{const r=(tEnd-Date.now())/1000;$('tTimer').textContent=fmt(r);if(r<=0){clearInterval(tTimer);$('stS').textContent='Finished'}},500);
+};
+$('endAll').onclick=()=>{
+  Object.values(students).forEach(s=>s.conn&&s.online&&s.conn.send({t:'end'}));
+  $('stS').textContent='Ended';clearInterval(tTimer);toast('End signal sent to all students','ok');
+};
+
+function openModal(id){openId=id;refreshModal(students[id]);$('modal').classList.add('on')}
+function closeModal(){openId=null;$('modal').classList.remove('on');$('mbox').innerHTML=''}
+$('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeModal()});
+function refreshModal(s){
+  if(!s||openId!==s.id)return;
+  const b=$('mbox');b.innerHTML='';
+  const v=h('video',{autoplay:'',playsinline:''});if(s.stream){v.srcObject=s.stream;v.play().catch(()=>{})}
+  const st={lobby:'In lobby',exam:'Writing',away:'Away from exam',done:'Submitted',left:'Left exam'}[s.state];
+  b.append(
+    h('div',{class:'bar'},h('div',{},h('h2',{},s.name),h('span',{class:'chip '+(s.state==='away'||s.state==='left'?'bad':'ok')},st)),h('button',{class:'btn sm ghost',onclick:closeModal},'Close ✕')),
+    v,
+    h('div',{class:'stats'},
+      h('div',{class:'glass stat'},h('small',{},'MCQ score'),h('div',{},exam.mcq.length?score(s)+' / '+exam.mcq.length:'—')),
+      h('div',{class:'glass stat'},h('small',{},'Warnings'),h('div',{},String(s.warns))),
+      h('div',{class:'glass stat'},h('small',{},'Written'),h('div',{style:'font-size:18px;padding-top:7px'},s.written==='ok'?'Submitted':s.written==='missed'?'Not submitted':s.written==='na'?'N/A':'Pending'))
+    )
+  );
+  if(s.reason)b.append(h('div',{class:'note',style:'background:rgba(255,77,109,.12);border-color:rgba(255,77,109,.4);color:#ffb3c0'},'Exam ended: '+s.reason));
+  if(s.photo){b.append(h('h3',{style:'margin-top:18px'},'Written answer photo'),h('img',{src:s.photo}))}
+  if(exam.mcq.length&&(s.state==='done'||s.state==='left')){
+    b.append(h('h3',{style:'margin-top:20px'},'MCQ review'));
+    exam.mcq.forEach((q,i)=>{const a=s.mcq?s.mcq[i]:undefined;const ok=a===q.c;
+      b.append(h('div',{class:'rv '+(ok?'good':'wrong')},'Q'+(i+1)+'. '+q.q,h('br'),'Student: '+(a>=0&&a!==undefined?LET[a]:'No answer')+'  ·  Correct: '+LET[q.c]))});
+  }
+  b.append(h('h3',{style:'margin-top:20px'},'Activity log'),h('div',{class:'log'},s.log.length?s.log.map(l=>h('div',{},l.t+' — '+l.m)):h('div',{},'No activity yet')));
+}
+
+let peer=null,conn=null,stream=null,sExamData=null,answers=[],endsAt=0,active=false,finished=false,awayAt=null,awayReason='',warns=0,tickId=null,capId=null,capping=false,capStart=0,wake=null,writtenState='na';
+const fsOK=!!(document.documentElement.requestFullscreen&&document.fullscreenEnabled);
+
+$('joinBtn').onclick=async()=>{
+  const name=$('sName').value.trim(),code=$('sCode').value.trim().toUpperCase();
+  if(!name){toast('Enter your name','bad');return}
+  if(code.length<6){toast('Enter the 6-character exam code','bad');return}
+  if(fsOK){try{await document.documentElement.requestFullscreen()}catch(e){}}
+  const facing=document.querySelector('input[name=cam]:checked').value;
+  try{
+    try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:true})}
+    catch(e){stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}}})}
+  }catch(e){
+    toast('Camera permission is required to join','bad');
+    if(document.fullscreenElement)document.exitFullscreen();return;
+  }
+  $('joinBtn').disabled=true;$('joinBtn').textContent='Connecting…';
+  peer=new Peer();
+  const fail=m=>{toast(m,'bad');$('joinBtn').disabled=false;$('joinBtn').textContent='Allow camera & join';stream.getTracks().forEach(t=>t.stop());if(document.fullscreenElement)document.exitFullscreen();try{peer.destroy()}catch(e){}};
+  const to=setTimeout(()=>fail('Could not reach the exam room. Check the code.'),12000);
+  peer.on('error',e=>{clearTimeout(to);fail(e.type==='peer-unavailable'?'Invalid exam code':'Connection error: '+e.type)});
+  peer.on('open',()=>{
+    conn=peer.connect(PRE+code,{reliable:true});
+    conn.on('open',()=>{
+      clearTimeout(to);
+      conn.send({t:'hello',name});
+      peer.call(PRE+code,stream);
+      $('lobbyVid').srcObject=stream;$('pipVid').srcObject=stream;$('capVid').srcObject=stream;
+      show('sLobby');
+    });
+    conn.on('data',sData);
+  });
+};
+
+function sData(d){
+  if(d.t==='start')beginExam(d.exam);
+  else if(d.t==='end'&&active)autoFinish('Teacher ended the exam');
+  else if(d.t==='late'){toast('This exam has already started','bad');location.reload()}
+}
+
+function beginExam(e){
+  sExamData=e;answers=new Array(e.mcq.length).fill(-1);finished=false;warns=0;awayAt=null;
+  writtenState=e.written.length?'pending':'na';
+  endsAt=Date.now()+e.duration*60000;
+  $('exTitle').textContent=e.title;
+  $('exSub').textContent=e.mcq.length+' MCQ · '+e.written.length+' written';
+  const m=$('exMcq');m.innerHTML='';
+  e.mcq.forEach((q,i)=>{
+    const opts=h('div',{class:'choices'});
+    q.o.forEach((o,j)=>{
+      const b=h('button',{class:'choice',onclick:()=>{answers[i]=j;[...opts.children].forEach((x,k)=>x.classList.toggle('sel',k===j));conn.send({t:'mcq',answers})}},h('span',{class:'lt'},LET[j]),h('span',{},o));
+      opts.append(b);
+    });
+    m.append(h('div',{class:'qcard'},h('div',{class:'qhead'},h('b',{},'Question '+(i+1)),h('span',{class:'tag'},'MCQ')),h('p',{class:'qtext'},q.q),opts));
+  });
+  const w=$('exW');w.innerHTML='';
+  e.written.forEach((q,i)=>w.append(h('div',{class:'qcard'},h('div',{class:'qhead'},h('b',{},'Question '+(i+1)),h('span',{class:'tag w'},'WRITTEN')),h('p',{class:'qtext'},q))));
+  $('mcqWrap').style.display=e.mcq.length?'block':'none';
+  $('wrWrap').style.display=e.written.length?'block':'none';
+  $('submitBtn').textContent=e.written.length?'📸 Submit written answer & finish':'✔ Submit exam';
+  show('sExam');
+  active=true;
+  if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>wake=l).catch(()=>{});
+  clearInterval(tickId);tickId=setInterval(tick,250);
+}
+
+function awayNow(){
+  if(document.hidden)return 'You switched to another tab or app';
+  if(!document.hasFocus())return 'The exam window lost focus';
+  if(fsOK&&!document.fullscreenElement)return 'You exited fullscreen mode';
+  const t=stream&&stream.getVideoTracks()[0];
+  if(!t||t.readyState!=='live')return 'Your camera was turned off';
+  return '';
+}
+
+function tick(){
+  if(!active||finished)return;
+  const left=(endsAt-Date.now())/1000;
+  $('exTimer').textContent=fmt(left);
+  $('exTimer').classList.toggle('low',left<=60);
+  if(left<=0){autoFinish('Time is up');return}
+  const why=awayNow();
+  if(why){
+    if(!awayAt){awayAt=Date.now();awayReason=why;conn.send({t:'away',reason:why});$('exChip').className='chip bad';$('exChip').textContent='⚠ Away'}
+    const el=Date.now()-awayAt;
+    $('awayN').textContent=Math.max(0,Math.ceil((GRACE-el)/1000));
+    $('awayWhy').textContent=awayReason+'. Come back now or your exam will end.';
+    $('away').classList.add('on');
+    if(el>=GRACE)terminate(awayReason+' for more than 5 seconds');
+  }else if(awayAt){
+    warns++;awayAt=null;
+    $('away').classList.remove('on');
+    $('exChip').className='chip ok';$('exChip').innerHTML='<span class="pulse"></span>Monitored';
+    conn.send({t:'back',n:warns});
+    toast('Warning '+warns+': stay on the exam screen','bad');
+  }
+}
+['visibilitychange','blur','focus','fullscreenchange','pagehide','resize'].forEach(ev=>(ev==='visibilitychange'||ev==='fullscreenchange'?document:window).addEventListener(ev,()=>{if(active)tick()}));
+window.addEventListener('beforeunload',e=>{if(active&&!finished){e.preventDefault();e.returnValue=''}});
+document.addEventListener('contextmenu',e=>{if(active)e.preventDefault()});
+document.addEventListener('copy',e=>{if(active)e.preventDefault()});
+
+function cleanup(){
+  active=false;finished=true;clearInterval(tickId);clearInterval(capId);capping=false;
+  $('away').classList.remove('on');$('cap').classList.remove('on');
+  if(wake){wake.release().catch(()=>{});wake=null}
+}
+function endScreen(ok,title,msg,rows){
+  $('dEm').textContent=ok?'✅':'⛔';$('dTitle').textContent=title;$('dMsg').textContent=msg;
+  const s=$('dSum');s.innerHTML='';rows.forEach(r=>s.append(h('div',{},h('span',{},r[0]),h('b',{},r[1]))));
+  show('sDone');
+  setTimeout(()=>{if(stream)stream.getTracks().forEach(t=>t.stop());if(document.fullscreenElement)document.exitFullscreen()},900);
+}
+function terminate(reason){
+  if(finished)return;cleanup();
+  try{conn.send({t:'terminated',reason,mcq:answers,warns})}catch(e){}
+  endScreen(false,'Exam ended',reason+'. Your attempt has been closed and reported to the teacher.',[['Answered MCQs',answers.filter(x=>x>=0).length+' / '+sExamData.mcq.length],['Written part','Not submitted']]);
+}
+function finalize(photo,state,msg){
+  if(finished)return;cleanup();
+  try{conn.send({t:'final',mcq:answers,photo,written:state,warns})}catch(e){}
+  const wTxt=state==='ok'?'Submitted':state==='missed'?'Not submitted':'N/A';
+  endScreen(state!=='missed',state==='missed'?'Exam finished':'Exam submitted',msg||'Your answers have been sent to the teacher.',[['Answered MCQs',answers.filter(x=>x>=0).length+' / '+sExamData.mcq.length],['Written part',wTxt],['Warnings',String(warns)]]);
+}
+function autoFinish(msg){
+  if(finished)return;
+  finalize(null,sExamData.written.length?'missed':'na',msg+'. Your answers were submitted automatically.');
+}
+
+$('submitBtn').onclick=()=>{
+  if(!sExamData.written.length){finalize(null,'na');return}
+  capping=true;capStart=Date.now();
+  $('cap').classList.add('on');
+  clearInterval(capId);
+  capId=setInterval(()=>{
+    const el=Date.now()-capStart;
+    $('capN').textContent=Math.max(0,Math.ceil((GRACE-el)/1000));
+    $('capBar').style.transform='scaleX('+Math.max(0,1-el/GRACE)+')';
+    if(el>=GRACE){clearInterval(capId);capping=false;$('cap').classList.remove('on');finalize(null,'missed','You did not capture the photo within 5 seconds, so the written part was not submitted. Your MCQ answers were sent.')}
+  },60);
+};
+$('capBtn').onclick=()=>{
+  if(!capping||finished)return;
+  const v=$('capVid'),w=v.videoWidth||1280,hh=v.videoHeight||720,sc=Math.min(1,1280/w);
+  const c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(hh*sc);
+  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+  const data=c.toDataURL('image/jpeg',.72);
+  clearInterval(capId);capping=false;$('cap').classList.remove('on');
+  finalize(data,'ok','Your written answer photo and MCQ answers were sent to the teacher.');
+};
+</script>
+</body>
+</html>
