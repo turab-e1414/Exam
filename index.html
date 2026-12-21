@@ -230,7 +230,7 @@ textarea{resize:vertical;min-height:74px}
     <ul class="rules" style="margin-top:18px">
       <li>Camera must stay on for the whole exam.</li>
       <li>Leaving the exam screen for more than 5 seconds ends your exam.</li>
-      <li>Written answers need a photo within 5 seconds of pressing submit.</li>
+      <li>Written answers need a photo within 5 seconds after the back camera is ready.</li>
     </ul>
     <button class="btn big" id="joinBtn" style="margin-top:14px">Allow camera & join</button>
   </div>
@@ -256,7 +256,7 @@ textarea{resize:vertical;min-height:74px}
   </div>
   <div id="mcqWrap"><h2 style="margin:6px 0 0">Part A · MCQ</h2><div id="exMcq"></div></div>
   <div id="wrWrap" style="margin-top:34px"><h2 style="margin:6px 0 0">Part B · Written</h2><p class="sub">Write each answer on paper and keep it in front of the camera.</p><div id="exW"></div>
-    <div class="note"><span>📸</span><span>When you finish writing, press the submit button. You will have <b>5 seconds</b> to capture a photo of your answer sheet. If you miss it, the written part will not be submitted.</span></div>
+    <div class="note"><span>📸</span><span>When you finish writing, press submit. The teacher will see the back-camera video while you have <b>5 seconds</b> to photograph your answer sheet. If time runs out, the front camera returns, the exam continues, and the written part is marked missed.</span></div>
   </div>
   <button class="btn big" id="submitBtn" style="margin-top:24px"></button>
   <div class="pip"><i>● LIVE</i><video id="pipVid" autoplay muted playsinline></video></div>
@@ -485,6 +485,7 @@ function tData(c,d){
   }else if(d.t==='away'){s.state='away';logS(s,'Left exam screen: '+d.reason)}
   else if(d.t==='back'){s.state='exam';s.warns=d.n;logS(s,'Returned to exam (warning '+d.n+')')}
   else if(d.t==='mcq'){s.mcq=d.answers}
+  else if(d.t==='photo-missed'){s.written='missed';logS(s,d.frontCameraRestored?'Written photo deadline missed; front camera restored':'Written photo deadline missed; front camera could not be restored')}
   else if(d.t==='final'){s.mcq=d.mcq;s.photo=d.photo;s.written=d.written;s.warns=d.warns;s.state='done';logS(s,'Submitted exam — written: '+d.written)}
   else if(d.t==='terminated'){s.mcq=d.mcq;s.state='left';s.reason=d.reason;s.warns=d.warns||s.warns;logS(s,'EXAM ENDED: '+d.reason)}
   upd(s);queueSave();if(openId===s.id)refreshModal(s);
@@ -539,7 +540,7 @@ function refreshModal(s){
   b.append(h('h3',{style:'margin-top:20px'},'Activity log'),h('div',{class:'log'},s.log.length?s.log.map(l=>h('div',{},l.t+' — '+l.m)):h('div',{},'No activity yet')));
 }
 
-let peer=null,conn=null,stream=null,sExamData=null,answers=[],endsAt=0,active=false,finished=false,awayAt=null,awayReason='',warns=0,tickId=null,capId=null,capping=false,capStart=0,wake=null,writtenState='na',fullscreenRequired=false;
+let peer=null,conn=null,stream=null,mediaCall=null,captureStream=null,returnCameraTrack=null,selectedFacing='user',sExamData=null,answers=[],endsAt=0,active=false,finished=false,awayAt=null,awayReason='',warns=0,tickId=null,capId=null,capping=false,capStart=0,wake=null,writtenState='na',fullscreenRequired=false,captureRun=0;
 const fsOK=!!(document.documentElement.requestFullscreen&&document.fullscreenEnabled);
 
 $('joinBtn').onclick=async()=>{
@@ -554,6 +555,7 @@ $('joinBtn').onclick=async()=>{
     }catch(e){toast('Fullscreen is unavailable; joining without fullscreen lock.','bad')}
   }
   const facing=document.querySelector('input[name=cam]:checked').value;
+  selectedFacing=facing;
   try{
     try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:true})}
     catch(e){stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}}})}
@@ -571,7 +573,7 @@ $('joinBtn').onclick=async()=>{
     conn.on('open',()=>{
       clearTimeout(to);
       conn.send({t:'hello',name});
-      peer.call(PRE+code,stream);
+      mediaCall=peer.call(PRE+code,stream);
       $('lobbyVid').srcObject=stream;$('pipVid').srcObject=stream;$('capVid').srcObject=stream;
       show('sLobby');
     });
@@ -633,12 +635,100 @@ function awayNow(){
   return '';
 }
 
+async function installExamCameraTrack(track,run,sender){
+  if(!track)throw new Error('The camera did not provide a video track');
+  await sender.replaceTrack(track);
+  if(!active||finished||run!==captureRun){track.stop();return false}
+  const oldTracks=stream.getVideoTracks();
+  oldTracks.forEach(old=>stream.removeTrack(old));
+  stream.addTrack(track);
+  $('pipVid').srcObject=stream;
+  $('capVid').srcObject=stream;
+  oldTracks.forEach(old=>{if(old!==track)old.stop()});
+  if(captureStream){
+    captureStream.getTracks().forEach(old=>{if(old!==track)old.stop()});
+    captureStream=null;
+  }
+  if(returnCameraTrack){
+    if(track!==returnCameraTrack)returnCameraTrack.stop();
+    returnCameraTrack=null;
+  }
+  return true;
+}
+
+async function restoreFrontCamera(run,sender){
+  if(returnCameraTrack&&returnCameraTrack.readyState==='live'&&!returnCameraTrack.muted){
+    return await installExamCameraTrack(returnCameraTrack,run,sender);
+  }
+  let frontStream;
+  try{
+    frontStream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{exact:'user'},width:{ideal:1280},height:{ideal:720}},
+      audio:false
+    });
+  }catch(firstError){
+    const current=stream&&stream.getVideoTracks()[0];
+    if(current&&current.readyState==='live')current.stop();
+    try{
+      frontStream=await navigator.mediaDevices.getUserMedia({
+        video:{facingMode:{exact:'user'},width:{ideal:1280},height:{ideal:720}},
+        audio:false
+      });
+    }catch(secondError){
+      const backStream=await navigator.mediaDevices.getUserMedia({
+        video:{facingMode:{exact:'environment'},width:{ideal:1280},height:{ideal:720}},
+        audio:false
+      });
+      const backTrack=backStream.getVideoTracks()[0];
+      const restored=await installExamCameraTrack(backTrack,run,sender);
+      return restored?false:null;
+    }
+  }
+  const frontTrack=frontStream.getVideoTracks()[0];
+  if(!frontTrack)throw new Error('The front camera did not provide a video track');
+  return await installExamCameraTrack(frontTrack,run,sender);
+}
+
+async function finishWrittenPhotoTimeout(run,sender){
+  if(!active||finished||run!==captureRun)return;
+  $('capBtn').disabled=true;
+  try{
+    const restored=await restoreFrontCamera(run,sender);
+    if(!active||finished||run!==captureRun)return;
+    writtenState='missed';
+    $('cap').classList.remove('on');
+    $('submitBtn').disabled=false;
+    $('submitBtn').textContent='✔ Submit exam (written photo missed)';
+    $('capBtn').disabled=false;
+    capping=false;
+    reportMissedPhoto(restored===true);
+    toast(restored===false?'Time is up. The front camera is unavailable; the live camera remains on and the exam continues.':'Time is up. The front camera is live again; the exam continues.','bad');
+  }catch(err){
+    if(!active||finished||run!==captureRun)return;
+    console.error('Could not restore the front camera after the photo deadline',err);
+    writtenState='missed';
+    $('cap').classList.remove('on');
+    $('submitBtn').disabled=false;
+    $('submitBtn').textContent='✔ Submit exam (written photo missed)';
+    $('capBtn').disabled=false;
+    capping=false;
+    reportMissedPhoto(false);
+    toast('No photo was captured. The camera could not switch back; check the camera before continuing.','bad');
+  }
+}
+
+function reportMissedPhoto(frontCameraRestored){
+  try{conn.send({t:'photo-missed',frontCameraRestored})}
+  catch(err){console.error('Could not notify the teacher that the written photo was missed',err);toast('The teacher could not be notified about the missed photo.','bad')}
+}
+
 function tick(){
   if(!active||finished)return;
   const left=(endsAt-Date.now())/1000;
   $('exTimer').textContent=fmt(left);
   $('exTimer').classList.toggle('low',left<=60);
   if(left<=0){autoFinish('Time is up');return}
+  if(capping)return;
   const why=awayNow();
   if(why){
     if(!awayAt){awayAt=Date.now();awayReason=why;conn.send({t:'away',reason:why});$('exChip').className='chip bad';$('exChip').textContent='⚠ Away'}
@@ -662,6 +752,9 @@ document.addEventListener('copy',e=>{if(active)e.preventDefault()});
 
 function cleanup(){
   active=false;finished=true;clearInterval(tickId);clearInterval(capId);capping=false;
+  captureRun++;
+  if(captureStream){captureStream.getTracks().forEach(t=>t.stop());captureStream=null}
+  if(returnCameraTrack){returnCameraTrack.stop();returnCameraTrack=null}
   $('away').classList.remove('on');$('cap').classList.remove('on');
   if(wake){wake.release().catch(()=>{});wake=null}
 }
@@ -687,26 +780,137 @@ function autoFinish(msg){
   finalize(null,sExamData.written.length?'missed':'na',msg+'. Your answers were submitted automatically.');
 }
 
-$('submitBtn').onclick=()=>{
+$('submitBtn').onclick=async()=>{
   if(!sExamData.written.length){finalize(null,'na');return}
-  capping=true;capStart=Date.now();
+  if(writtenState==='missed'){finalize(null,'missed','Your written photo was not captured. Your MCQ answers were sent.');return}
+  if(capping||finished)return;
+  capping=true;
+  const run=++captureRun;
+  const oldTrack=stream&&stream.getVideoTracks()[0];
+  let nextStream=null,sender=null,switched=false;
+  $('submitBtn').disabled=true;
+  $('capN').textContent='…';
+  $('capBtn').disabled=true;
+  $('capBtn').textContent='Starting back camera…';
   $('cap').classList.add('on');
+  try{
+    const pc=mediaCall&&mediaCall.peerConnection;
+    sender=pc&&pc.getSenders().find(item=>item.track&&item.track.kind==='video');
+    if(!sender)throw new Error('Could not switch the proctoring camera');
+    const backCamera={video:{facingMode:{exact:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false};
+    try{nextStream=await navigator.mediaDevices.getUserMedia(backCamera)}
+    catch(firstError){
+      if(!oldTrack||oldTrack.readyState!=='live')throw firstError;
+      oldTrack.stop();
+      nextStream=await navigator.mediaDevices.getUserMedia(backCamera);
+    }
+    if(!active||finished||run!==captureRun){
+      nextStream.getTracks().forEach(t=>t.stop());
+      return;
+    }
+    const backTrack=nextStream.getVideoTracks()[0];
+    if(!backTrack)throw new Error('The back camera did not provide a video track');
+    const facing=backTrack.getSettings().facingMode;
+    if(facing&&facing!=='environment')throw new Error('The selected camera is not the back camera');
+    await sender.replaceTrack(backTrack);
+    switched=true;
+    $('capVid').srcObject=nextStream;
+    await $('capVid').play();
+    if(!$('capVid').videoWidth){
+      await new Promise((resolve,reject)=>{
+        const video=$('capVid');
+        const finish=err=>{
+          clearTimeout(timer);
+          video.removeEventListener('loadedmetadata',ready);
+          video.removeEventListener('error',failed);
+          if(err)reject(err);else resolve();
+        };
+        const timer=setTimeout(()=>finish(new Error('The back camera did not start in time')),8000);
+        const ready=()=>{if(video.videoWidth)finish()};
+        const failed=()=>finish(new Error('The back camera video could not be displayed'));
+        video.addEventListener('loadedmetadata',ready);
+        video.addEventListener('error',failed);
+        ready();
+      });
+    }
+    if(!active||finished||run!==captureRun){
+      if(switched&&sender&&oldTrack&&oldTrack.readyState==='live'){
+        try{await sender.replaceTrack(oldTrack)}catch(restoreError){console.error('Could not restore the proctoring camera',restoreError)}
+      }
+      nextStream.getTracks().forEach(t=>t.stop());
+      return;
+    }
+    captureStream=nextStream;
+    returnCameraTrack=oldTrack&&oldTrack!==backTrack?oldTrack:null;
+    const previousTracks=stream.getVideoTracks();
+    previousTracks.forEach(track=>stream.removeTrack(track));
+    stream.addTrack(backTrack);
+    $('pipVid').srcObject=captureStream;
+    $('capVid').srcObject=captureStream;
+  }catch(err){
+    const neededRestore=!!oldTrack&&oldTrack.readyState!=='live';
+    let originalRestored=!neededRestore;
+    if(switched&&sender&&oldTrack&&oldTrack.readyState==='live'){
+      try{await sender.replaceTrack(oldTrack)}catch(restoreError){originalRestored=false;console.error('Could not restore the proctoring camera',restoreError)}
+    }
+    if(nextStream)nextStream.getTracks().forEach(t=>t.stop());
+    if(run===captureRun&&!finished){
+      if(neededRestore){
+        try{
+          const restored=await navigator.mediaDevices.getUserMedia({
+            video:{facingMode:{ideal:selectedFacing},width:{ideal:1280},height:{ideal:720}},
+            audio:false
+          });
+          const restoredTrack=restored.getVideoTracks()[0];
+          if(!restoredTrack)throw new Error('The original camera did not provide a video track');
+          if(!active||finished||run!==captureRun){restoredTrack.stop();return}
+          await sender.replaceTrack(restoredTrack);
+          stream.getVideoTracks().forEach(track=>stream.removeTrack(track));
+          stream.addTrack(restoredTrack);
+          originalRestored=true;
+        }catch(restoreError){console.error('Could not restore the original exam camera',restoreError)}
+      }
+      console.error('Could not start the back camera for the written answer',err);
+      capping=false;
+      $('cap').classList.remove('on');
+      $('submitBtn').disabled=false;
+      $('capBtn').disabled=false;
+      $('capBtn').textContent='📸 Capture & submit';
+      $('capVid').srcObject=stream;
+      $('pipVid').srcObject=stream;
+      toast(!originalRestored?'Could not restore your camera. Please rejoin the exam.':neededRestore?'Back camera unavailable; your original camera was restored. Please try again.':'Could not start the back camera. Check that your device has one, then try again.','bad');
+    }
+    return;
+  }
+  capStart=Date.now();
+  $('capN').textContent='5';
+  $('capBtn').disabled=false;
+  $('capBtn').textContent='📸 Capture & submit';
   clearInterval(capId);
   capId=setInterval(()=>{
     const el=Date.now()-capStart;
     $('capN').textContent=Math.max(0,Math.ceil((GRACE-el)/1000));
     $('capBar').style.transform='scaleX('+Math.max(0,1-el/GRACE)+')';
-    if(el>=GRACE){clearInterval(capId);capping=false;$('cap').classList.remove('on');finalize(null,'missed','You did not capture the photo within 5 seconds, so the written part was not submitted. Your MCQ answers were sent.')}
+    if(el>=GRACE){clearInterval(capId);finishWrittenPhotoTimeout(run,sender)}
   },60);
 };
 $('capBtn').onclick=()=>{
   if(!capping||finished)return;
-  const v=$('capVid'),w=v.videoWidth||1280,hh=v.videoHeight||720,sc=Math.min(1,1280/w);
-  const c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(hh*sc);
-  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
-  const data=c.toDataURL('image/jpeg',.72);
-  clearInterval(capId);capping=false;$('cap').classList.remove('on');
-  finalize(data,'ok','Your written answer photo and MCQ answers were sent to the teacher.');
+  const v=$('capVid');
+  if(!captureStream||!v.videoWidth||!v.videoHeight){toast('Back camera is not ready yet. Please wait a moment.','bad');return}
+  try{
+    const w=v.videoWidth,hh=v.videoHeight,sc=Math.min(1,1280/w);
+    const c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(hh*sc);
+    const context=c.getContext('2d');
+    if(!context)throw new Error('Could not prepare the answer photo');
+    context.drawImage(v,0,0,c.width,c.height);
+    const data=c.toDataURL('image/jpeg',.72);
+    clearInterval(capId);capping=false;$('cap').classList.remove('on');$('submitBtn').disabled=false;
+    finalize(data,'ok','Your written answer photo and MCQ answers were sent to the teacher.');
+  }catch(err){
+    console.error('Could not capture the written answer photo',err);
+    toast('Could not capture the photo. Please try again.','bad');
+  }
 };
 window.addEventListener('pagehide',()=>{
   clearTimeout(saveTimer);
