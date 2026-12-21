@@ -500,6 +500,10 @@ function attachTeacherPeer(){
     const s=getS(call.peer);
     call.answer();
     call.on('stream',st=>{s.stream=st;s.online=true;s.video.srcObject=st;s.video.play().catch(()=>{});if(openId===s.id)refreshModal(s)});
+    call.on('close',()=>{
+      const current=students[call.peer];
+      if(current){current.stream=null;current.video.srcObject=null;if(openId===current.id)refreshModal(current)}
+    });
   });
 }
 function createRoom(){
@@ -803,8 +807,8 @@ $('joinBtn').onclick=async()=>{
     if(document.fullscreenElement)document.exitFullscreen();return;
   }
   $('joinBtn').textContent='Connecting to teacher…';
-  let joined=false,attempts=0,retryTimer=null,pendingConn=null,signalMonitor=null,signalRestartTimer=null,signalRestarts=0;
-  const clearJoinTimers=()=>{clearTimeout(joinTimeout);clearTimeout(retryTimer);clearTimeout(signalRestartTimer);clearInterval(signalMonitor)};
+  let joined=false,attempts=0,retryTimer=null,pendingConn=null,connectionAttemptTimer=null,signalMonitor=null,signalRestartTimer=null,signalRestarts=0;
+  const clearJoinTimers=()=>{clearTimeout(joinTimeout);clearTimeout(retryTimer);clearTimeout(connectionAttemptTimer);clearTimeout(signalRestartTimer);clearInterval(signalMonitor)};
   const resetJoin=message=>{
     if(joined)return;
     clearJoinTimers();
@@ -819,9 +823,10 @@ $('joinBtn').onclick=async()=>{
   };
   const joinTimeout=setTimeout(()=>resetJoin(peer&&peer.open
     ?'Could not reach a teacher room using this code. Confirm the teacher is in the waiting room and the code matches.'
-    :'Could not connect to the signaling service. Check the internet connection and ask the teacher to verify the room is online.'),20000);
+    :'Could not connect to the signaling service. Check the internet connection and ask the teacher to verify the room is online.'),30000);
   const retryConnection=()=>{
     if(joined||retryTimer)return;
+    clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null;
     const failedConn=pendingConn;pendingConn=null;
     if(failedConn)failedConn.close();
     if(joined||retryTimer)return;
@@ -836,9 +841,16 @@ $('joinBtn').onclick=async()=>{
     try{
       pendingConn=peer.connect(PRE+code,{reliable:true});
       const currentConn=pendingConn;
+      connectionAttemptTimer=setTimeout(()=>{
+        if(!joined&&currentConn===pendingConn){
+          console.warn('Student connection attempt timed out',attempts);
+          retryConnection();
+        }
+      },4000);
       currentConn.on('data',sData);
       currentConn.on('open',()=>{
         if(joined||currentConn!==pendingConn){currentConn.close();return}
+        clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null;
         joined=true;conn=currentConn;pendingConn=null;clearJoinTimers();
         try{
           conn.send({t:'hello',name,studentId});
@@ -858,6 +870,7 @@ $('joinBtn').onclick=async()=>{
         retryConnection();
       });
       currentConn.on('close',()=>{
+        clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null;
         if(!joined)retryConnection();
         else if(active&&!finished)toast('Connection to the teacher was lost. Check your internet connection.','bad');
       });
@@ -1025,6 +1038,7 @@ function beginExam(e){
   $('submitBtn').textContent=e.written.length?'📸 Capture written answer pages':'✔ Submit exam';
   $('finishExamBtn').style.display='none';
   show('sExam');
+  document.querySelector('.pip').style.display='block';
   active=true;
   if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>wake=l).catch(()=>{});
   clearInterval(tickId);tickId=setInterval(tick,250);
@@ -1197,15 +1211,25 @@ function cleanup(){
   $('away').classList.remove('on');$('cap').classList.remove('on');
   if(wake){wake.release().catch(()=>{});wake=null}
 }
+function stopStudentMedia(){
+  if(mediaCall){mediaCall.close();mediaCall=null}
+  if(stream){stream.getTracks().forEach(track=>track.stop());stream=null}
+  ['lobbyVid','pipVid','capVid'].forEach(id=>{const video=$(id);if(video){video.pause();video.srcObject=null}});
+  const pip=document.querySelector('.pip');if(pip)pip.style.display='none';
+}
 function endScreen(ok,title,msg,rows){
   $('dEm').textContent=ok?'✅':'⛔';$('dTitle').textContent=title;$('dMsg').textContent=msg;
   const s=$('dSum');s.innerHTML='';$('dReview').innerHTML='';rows.forEach(r=>s.append(h('div',{},h('span',{},r[0]),h('b',{},r[1]))));
+  stopStudentMedia();
   show('sDone');
-  setTimeout(()=>{if(stream)stream.getTracks().forEach(t=>t.stop());if(document.fullscreenElement)document.exitFullscreen()},900);
+  if(document.fullscreenElement)document.exitFullscreen();
 }
 function terminate(reason){
   if(finished)return;cleanup();
-  try{conn.send({t:'terminated',reason,mcq:answers,photos:writtenPages,warns})}catch(e){}
+  try{
+    if(conn&&conn.open)conn.send({t:'terminated',reason,mcq:answers,photos:writtenPages,warns});
+    else toast('Teacher connection is offline; your exit may not have been reported.','bad');
+  }catch(err){console.error('Could not report the ended exam to the teacher',err);toast('Could not report the ended exam to the teacher.','bad')}
   endScreen(false,'Exam ended',reason+'. Your attempt has been closed and reported to the teacher.',[['Answered MCQs',answers.filter(x=>x>=0).length+' / '+sExamData.mcq.length],['Written part','Not submitted']]);
 }
 function makeStudentResult(state){
@@ -1224,8 +1248,11 @@ function finalize(photos,state,msg){
   if(finished)return;cleanup();
   const pages=photos||writtenPages.map(questionPages=>questionPages.slice());
   const firstPhoto=pages.find(questionPages=>questionPages.length);
-  try{conn.send({t:'final',mcq:answers,photos:pages,photo:firstPhoto&&firstPhoto[0]||null,written:state,warns})}
-  catch(err){console.error('Could not send the final exam answers',err);toast('Could not send your exam to the teacher. Check your connection.','bad')}
+  try{
+    if(conn&&conn.open)conn.send({t:'final',mcq:answers,photos:pages,photo:firstPhoto&&firstPhoto[0]||null,written:state,warns});
+    else toast('Teacher connection is offline; your submission may not have been delivered.','bad');
+  }catch(err){console.error('Could not send the final exam answers',err);toast('Could not send your exam to the teacher. Check your connection.','bad')}
+  stopStudentMedia();
   studentResult=makeStudentResult(state);
   cacheStudentResult(studentResultCode,studentResultName,studentResult);
   showStudentResult(studentResult);
