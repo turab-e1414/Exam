@@ -213,6 +213,8 @@ textarea{resize:vertical;min-height:74px}
     <small style="color:var(--mut);letter-spacing:1px">EXAM CODE — SHARE WITH STUDENTS</small>
     <div class="code" id="roomCode">------</div>
     <button class="btn sm ghost" id="copyCode">Copy code</button>
+    <p id="signalStatus" class="sub" style="margin:12px 0 0;color:var(--ok)">Room signaling: connecting…</p>
+    <button class="btn sm ghost" id="signalRetry" style="display:none;margin-top:10px">Reconnect room</button>
   </div>
   <div class="stats" style="margin-top:20px">
     <div class="glass stat"><small>Students</small><div id="stN">0</div></div>
@@ -464,12 +466,31 @@ async function renderSavedSessions(){
 }
 function newCode(){return Array.from({length:6},()=>CH[Math.floor(Math.random()*CH.length)]).join('')}
 function keepTeacherPeerAlive(peer){
+  peer.on('open',()=>{
+    if(peer===tp){$('signalStatus').textContent='Room signaling: online';$('signalStatus').style.color='var(--ok)';$('signalRetry').style.display='none'}
+  });
   peer.on('disconnected',()=>{
     if(peer.destroyed||!peer.disconnected)return;
+    if(peer===tp){$('signalStatus').textContent='Room signaling: disconnected; reconnecting…';$('signalStatus').style.color='var(--bad)';$('signalRetry').style.display='inline-flex'}
     toast('Room signaling disconnected; reconnecting…','bad');
     try{peer.reconnect()}catch(err){console.error('Could not reconnect the exam room',err);toast('Could not reconnect the exam room. Reopen the waiting room.','bad')}
   });
+  peer.on('error',err=>{
+    if(peer===tp&&!peer.destroyed){$('signalStatus').textContent='Room signaling error: '+(err.type||'unknown');$('signalStatus').style.color='var(--bad)';$('signalRetry').style.display='inline-flex'}
+  });
 }
+function reconnectTeacherRoom(){
+  if(!tp||tp.destroyed){toast('The room connection is unavailable. Open the waiting room again.','bad');return}
+  if(!tp.disconnected){toast(tp.open?'Room signaling is already online.':'Room signaling is still connecting.','bad');return}
+  try{
+    $('signalStatus').textContent='Room signaling: reconnecting…';
+    tp.reconnect();
+  }catch(err){
+    console.error('Manual room signaling reconnect failed',err);
+    toast('Could not reconnect the room: '+(err.message||err.name),'bad');
+  }
+}
+$('signalRetry').onclick=reconnectTeacherRoom;
 function attachTeacherPeer(){
   tp.on('connection',c=>{
     c.on('data',d=>tData(c,d));
@@ -495,6 +516,7 @@ function createRoom(){
   $('tiles').append(h('div',{class:'empty',id:'emptyT'},'Waiting for students to join…'));
   $('stN').textContent='0';$('stD').textContent='0';$('stS').textContent='Waiting';$('tTimer').textContent='--:--';
   $('startAll').style.display='inline-flex';$('endAll').style.display='none';
+  $('signalStatus').textContent='Room signaling: connecting…';$('signalStatus').style.color='var(--ok)';$('signalRetry').style.display='none';
   tp=new Peer(PRE+roomCode);
   keepTeacherPeerAlive(tp);
   tp.on('error',err=>{if(err.type==='unavailable-id'){tp.destroy();createRoom()}else toast('Connection error: '+err.type,'bad')});
@@ -515,6 +537,7 @@ function restoreTeacherSession(record){
   });
   $('roomCode').textContent=roomCode;
   $('stS').textContent={waiting:'Waiting',running:'Running',ended:'Ended',finished:'Finished'}[roomStatus]||'Waiting';
+  $('signalStatus').textContent='Room signaling: connecting…';$('signalStatus').style.color='var(--ok)';$('signalRetry').style.display='none';
   $('startAll').style.display=roomStatus==='waiting'?'inline-flex':'none';
   $('endAll').style.display=roomStatus==='running'?'inline-flex':'none';
   show('tRoom');
@@ -780,8 +803,8 @@ $('joinBtn').onclick=async()=>{
     if(document.fullscreenElement)document.exitFullscreen();return;
   }
   $('joinBtn').textContent='Connecting to teacher…';
-  let joined=false,attempts=0,retryTimer=null,pendingConn=null;
-  const clearJoinTimers=()=>{clearTimeout(joinTimeout);clearTimeout(retryTimer)};
+  let joined=false,attempts=0,retryTimer=null,pendingConn=null,signalMonitor=null,signalRestartTimer=null,signalRestarts=0;
+  const clearJoinTimers=()=>{clearTimeout(joinTimeout);clearTimeout(retryTimer);clearTimeout(signalRestartTimer);clearInterval(signalMonitor)};
   const resetJoin=message=>{
     if(joined)return;
     clearJoinTimers();
@@ -794,7 +817,9 @@ $('joinBtn').onclick=async()=>{
     if(document.fullscreenElement)document.exitFullscreen();
     toast(message,'bad');
   };
-  const joinTimeout=setTimeout(()=>resetJoin('Could not reach the teacher room. Check the code and make sure the waiting room is still open.'),20000);
+  const joinTimeout=setTimeout(()=>resetJoin(peer&&peer.open
+    ?'Could not reach a teacher room using this code. Confirm the teacher is in the waiting room and the code matches.'
+    :'Could not connect to the signaling service. Check the internet connection and ask the teacher to verify the room is online.'),20000);
   const retryConnection=()=>{
     if(joined||retryTimer)return;
     const failedConn=pendingConn;pendingConn=null;
@@ -841,20 +866,47 @@ $('joinBtn').onclick=async()=>{
       retryConnection();
     }
   };
+  const restartSignaling=reason=>{
+    if(joined||signalRestartTimer)return;
+    if(signalRestarts>=2){
+      resetJoin('Could not connect to the signaling service after several attempts. Check the internet connection and try again.');
+      return;
+    }
+    signalRestarts++;
+    const oldPeer=peer;peer=null;
+    if(oldPeer&&!oldPeer.destroyed)oldPeer.destroy();
+    $('joinBtn').textContent='Reconnecting to signaling service ('+signalRestarts+'/2)…';
+    console.warn('Restarting student signaling connection',reason||'no open event');
+    signalRestartTimer=setTimeout(()=>{signalRestartTimer=null;if(!joined)startStudentPeer()},700);
+  };
+  const startStudentPeer=()=>{
+    try{
+      const currentPeer=new Peer();peer=currentPeer;
+      currentPeer.on('open',()=>{if(peer===currentPeer)connectToTeacher()});
+      currentPeer.on('disconnected',()=>{
+        if(peer===currentPeer&&!currentPeer.destroyed&&currentPeer.disconnected){
+          try{currentPeer.reconnect()}catch(err){console.error('Student signaling reconnect failed',err);restartSignaling(err.message||err.name)}
+        }
+      });
+      currentPeer.on('error',err=>{
+        if(peer!==currentPeer||joined)return;
+        console.error('Student signaling error',err);
+        if(err.type==='peer-unavailable')retryConnection();
+        else if(['network','server-error','socket-error','socket-closed','disconnected'].includes(err.type))restartSignaling(err.type);
+        else resetJoin('Connection error: '+(err.type||err.message||'unknown'));
+      });
+    }catch(err){
+      console.error('Could not initialize student connection',err);
+      restartSignaling(err.message||err.name);
+    }
+  };
   try{
-    peer=new Peer();
-    peer.on('open',connectToTeacher);
-    peer.on('disconnected',()=>{
-      if(peer&&!peer.destroyed&&peer.disconnected){
-        try{peer.reconnect()}catch(err){console.error('Student signaling reconnect failed',err)}
-      }
-    });
-    peer.on('error',err=>{
-      console.error('Student signaling error',err);
-      if(joined)return;
-      if(err.type==='peer-unavailable')retryConnection();
-      else resetJoin('Connection error: '+(err.type||err.message||'unknown'));
-    });
+    signalMonitor=setInterval(()=>{
+      if(joined){clearInterval(signalMonitor);signalMonitor=null}
+      else if(!peer||!peer.open)restartSignaling('signaling peer did not open');
+      else{clearInterval(signalMonitor);signalMonitor=null}
+    },7000);
+    startStudentPeer();
   }catch(err){
     console.error('Could not initialize student connection',err);
     resetJoin('Could not start the exam connection: '+(err.message||err.name));
