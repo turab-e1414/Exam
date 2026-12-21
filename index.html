@@ -442,6 +442,48 @@ function getSavedSessions(){
     request.onerror=()=>reject(request.error||new Error('Could not read saved exams'));
   }));
 }
+function deleteSavedSession(roomCodeToDelete){
+  return openStateDB().then(db=>new Promise((resolve,reject)=>{
+    const tx=db.transaction('sessions','readwrite');
+    tx.objectStore('sessions').delete(roomCodeToDelete);
+    tx.oncomplete=resolve;
+    tx.onerror=()=>reject(tx.error||new Error('Could not delete the saved exam'));
+    tx.onabort=()=>reject(tx.error||new Error('Deleting the saved exam was interrupted'));
+  }));
+}
+async function deleteSavedExam(record){
+  const isCurrentRoom=record.roomCode===roomCode;
+  const currentRoomIsActive=isCurrentRoom&&tp&&!tp.destroyed&&(roomStatus==='waiting'||roomStatus==='running');
+  if(isCurrentRoom&&roomStatus==='running'){
+    toast('End the active exam before deleting it.','bad');
+    return;
+  }
+  const detail=currentRoomIsActive
+    ?'This will close the current waiting room and delete its saved submissions.'
+    :'This will permanently delete the exam and its saved submissions.';
+  if(!window.confirm('Delete "'+record.exam.title+'" ('+record.roomCode+')? '+detail))return;
+  if(isCurrentRoom){
+    if(currentRoomIsActive){
+      Object.values(students).forEach(s=>{
+        try{if(s.conn&&s.online)s.conn.send({t:'closed'})}
+        catch(err){console.error('Could not notify a waiting student before deleting the exam',err)}
+      });
+    }
+    clearTimeout(saveTimer);clearInterval(tTimer);
+    const oldPeer=tp;tp=null;roomCode='';exam=null;students={};started=false;tEnd=0;roomStatus='waiting';
+    if(oldPeer&&!oldPeer.destroyed)oldPeer.destroy();
+    $('activeRoomWrap').style.display='none';
+    show('tSetup');
+  }
+  try{
+    await deleteSavedSession(record.roomCode);
+    toast('Saved exam and submissions deleted.','ok');
+    await renderSavedSessions();
+  }catch(err){
+    console.error('Could not delete the saved exam',err);
+    toast('Could not delete the saved exam from this browser.','bad');
+  }
+}
 async function renderSavedSessions(){
   try{
     const records=await getSavedSessions(),list=$('savedList');
@@ -453,9 +495,11 @@ async function renderSavedSessions(){
       const actions=h('div',{class:'saved-exam-actions'});
       const resume=h('button',{class:'btn sm ghost'},'Resume / review');
       const reuse=h('button',{class:'btn sm'},'Use questions in new exam');
+      const remove=h('button',{class:'btn sm red'},'Delete');
       resume.onclick=()=>restoreTeacherSession(record);
       reuse.onclick=()=>loadSavedQuestions(record);
-      actions.append(resume,reuse);
+      remove.onclick=()=>deleteSavedExam(record);
+      actions.append(resume,reuse,remove);
       card.append(h('div',{class:'saved-exam-title'},label),actions);
       list.append(card);
     });
@@ -872,6 +916,7 @@ $('joinBtn').onclick=async()=>{
       currentConn.on('close',()=>{
         clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null;
         if(!joined)retryConnection();
+        else if(!active&&!finished&&document.querySelector('.view.on').id==='sLobby')rejectJoin('The teacher waiting room closed. Join again when the room is open.');
         else if(active&&!finished)toast('Connection to the teacher was lost. Check your internet connection.','bad');
       });
     }catch(err){
