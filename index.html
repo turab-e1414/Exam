@@ -872,7 +872,7 @@ $('joinBtn').onclick=async()=>{
     if(document.fullscreenElement)document.exitFullscreen();return;
   }
   $('joinBtn').textContent='Connecting to teacher…';
-  let joined=false,attempts=0,retryTimer=null,pendingConn=null,connectionAttemptTimer=null,signalMonitor=null,signalRestartTimer=null,signalRestarts=0;
+  let joined=false,attempts=0,retryTimer=null,pendingConn=null,connectionAttemptTimer=null,signalMonitor=null,signalRestartTimer=null,signalRestarts=0,lastConnectionIssue='teacher-unavailable';
   const clearJoinTimers=()=>{clearTimeout(joinTimeout);clearTimeout(retryTimer);clearTimeout(connectionAttemptTimer);clearTimeout(signalRestartTimer);clearInterval(signalMonitor)};
   const resetJoin=message=>{
     if(joined)return;
@@ -886,21 +886,27 @@ $('joinBtn').onclick=async()=>{
     if(document.fullscreenElement)document.exitFullscreen();
     toast(message,'bad');
   };
-  const joinTimeout=setTimeout(()=>resetJoin(peer&&peer.open
-    ?'Could not reach a teacher room using this code. Confirm the teacher is in the waiting room and the code matches.'
-    :'Could not connect to the signaling service. Check the internet connection and ask the teacher to verify the room is online.'),30000);
+  const joinTimeout=setTimeout(()=>resetJoin(!peer||!peer.open
+    ?'Could not connect to the signaling service. Check the internet connection and ask the teacher to verify the room is online.'
+    :lastConnectionIssue==='connection-timeout'
+      ?"The connection timed out. Check both devices' internet connections, then try again."
+      :'Could not reach a teacher room using this code. Confirm the teacher is in the waiting room and the code matches.'),65000);
   const retryConnection=()=>{
     if(joined||retryTimer)return;
     clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null;
     const failedConn=pendingConn;pendingConn=null;
     if(failedConn)failedConn.close();
     if(joined||retryTimer)return;
-    if(attempts>=5){resetJoin('Teacher room is not reachable yet. Verify the 6-character code and try again.');return}
+    if(attempts>=5){resetJoin(lastConnectionIssue==='connection-timeout'
+      ?"The connection timed out. Check both devices' internet connections, then try again."
+      :'Teacher room is not reachable yet. Verify the 6-character code and try again.');return}
     retryTimer=setTimeout(()=>{retryTimer=null;connectToTeacher()},1000);
   };
   const connectToTeacher=()=>{
     if(joined||pendingConn||!peer||!peer.open)return;
-    if(attempts>=5){resetJoin('Teacher room is not reachable yet. Verify the 6-character code and try again.');return}
+    if(attempts>=5){resetJoin(lastConnectionIssue==='connection-timeout'
+      ?"The connection timed out. Check both devices' internet connections, then try again."
+      :'Teacher room is not reachable yet. Verify the 6-character code and try again.');return}
     attempts++;
     $('joinBtn').textContent='Connecting… (attempt '+attempts+'/5)';
     try{
@@ -909,9 +915,10 @@ $('joinBtn').onclick=async()=>{
       connectionAttemptTimer=setTimeout(()=>{
         if(!joined&&currentConn===pendingConn){
           console.warn('Student connection attempt timed out',attempts);
+          lastConnectionIssue='connection-timeout';
           retryConnection();
         }
-      },4000);
+      },12000);
       currentConn.on('data',sData);
       currentConn.on('open',()=>{
         if(joined||currentConn!==pendingConn){currentConn.close();return}
@@ -930,13 +937,14 @@ $('joinBtn').onclick=async()=>{
         }
       });
       currentConn.on('error',err=>{
-        if(joined)return;
+        if(joined||currentConn!==pendingConn)return;
         console.error('Student exam connection failed',err);
+        lastConnectionIssue=err.type==='peer-unavailable'?'teacher-unavailable':'connection-error';
         retryConnection();
       });
       currentConn.on('close',()=>{
-        clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null;
-        if(!joined)retryConnection();
+        if(currentConn===pendingConn){clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null}
+        if(!joined&&currentConn===pendingConn)retryConnection();
         else if(!active&&!finished&&document.querySelector('.view.on').id==='sLobby')rejectJoin('The teacher waiting room closed. Join again when the room is open.');
         else if(active&&!finished)toast('Connection to the teacher was lost. Check your internet connection.','bad');
       });
