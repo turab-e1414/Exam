@@ -889,26 +889,26 @@ $('joinBtn').onclick=async()=>{
   const joinTimeout=setTimeout(()=>resetJoin(!peer||!peer.open
     ?'Could not connect to the signaling service. Check the internet connection and ask the teacher to verify the room is online.'
     :lastConnectionIssue==='connection-timeout'
-      ?"The connection timed out. Check both devices' internet connections, then try again."
-      :'Could not reach a teacher room using this code. Confirm the teacher is in the waiting room and the code matches.'),65000);
+      ?"Could not connect directly to the teacher on this network. Try another Wi-Fi or mobile network."
+      :'Could not reach a teacher room using this code. Confirm the teacher is in the waiting room and the code matches.'),25000);
   const retryConnection=()=>{
     if(joined||retryTimer)return;
     clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null;
     const failedConn=pendingConn;pendingConn=null;
     if(failedConn)failedConn.close();
     if(joined||retryTimer)return;
-    if(attempts>=5){resetJoin(lastConnectionIssue==='connection-timeout'
-      ?"The connection timed out. Check both devices' internet connections, then try again."
+    if(attempts>=1){resetJoin(lastConnectionIssue==='connection-timeout'
+      ?"Could not connect directly to the teacher on this network. Try another Wi-Fi or mobile network."
       :'Teacher room is not reachable yet. Verify the 6-character code and try again.');return}
     retryTimer=setTimeout(()=>{retryTimer=null;connectToTeacher()},1000);
   };
   const connectToTeacher=()=>{
     if(joined||pendingConn||!peer||!peer.open)return;
-    if(attempts>=5){resetJoin(lastConnectionIssue==='connection-timeout'
-      ?"The connection timed out. Check both devices' internet connections, then try again."
+    if(attempts>=1){resetJoin(lastConnectionIssue==='connection-timeout'
+      ?"Could not connect directly to the teacher on this network. Try another Wi-Fi or mobile network."
       :'Teacher room is not reachable yet. Verify the 6-character code and try again.');return}
     attempts++;
-    $('joinBtn').textContent='Connecting… (attempt '+attempts+'/5)';
+    $('joinBtn').textContent='Connecting to teacher…';
     try{
       pendingConn=peer.connect(PRE+code,{reliable:true});
       const currentConn=pendingConn;
@@ -918,7 +918,7 @@ $('joinBtn').onclick=async()=>{
           lastConnectionIssue='connection-timeout';
           retryConnection();
         }
-      },12000);
+      },15000);
       currentConn.on('data',sData);
       currentConn.on('open',()=>{
         if(joined||currentConn!==pendingConn){currentConn.close();return}
