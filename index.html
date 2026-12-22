@@ -915,7 +915,6 @@ $('joinBtn').onclick=async()=>{
       connectionAttemptTimer=setTimeout(()=>{
         if(!joined&&currentConn===pendingConn){
           console.warn('Student connection attempt timed out',attempts);
-          lastConnectionIssue='connection-timeout';
           retryConnection();
         }
       },15000);
