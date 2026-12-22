@@ -873,6 +873,7 @@ $('joinBtn').onclick=async()=>{
   }
   $('joinBtn').textContent='Connecting to teacher…';
   let joined=false,attempts=0,retryTimer=null,pendingConn=null,connectionAttemptTimer=null,signalMonitor=null,signalRestartTimer=null,signalRestarts=0,lastConnectionIssue='teacher-unavailable';
+  const maxConnectAttempts=3;
   const clearJoinTimers=()=>{clearTimeout(joinTimeout);clearTimeout(retryTimer);clearTimeout(connectionAttemptTimer);clearTimeout(signalRestartTimer);clearInterval(signalMonitor)};
   const resetJoin=message=>{
     if(joined)return;
@@ -890,23 +891,24 @@ $('joinBtn').onclick=async()=>{
     ?'Could not connect to the signaling service. Check the internet connection and ask the teacher to verify the room is online.'
     :lastConnectionIssue==='connection-timeout'
       ?"Could not connect directly to the teacher on this network. Try another Wi-Fi or mobile network."
-      :'Could not reach a teacher room using this code. Confirm the teacher is in the waiting room and the code matches.'),25000);
+      :'Could not reach a teacher room using this code. Ask the teacher to keep the waiting room open and confirm its current code.'),50000);
   const retryConnection=()=>{
     if(joined||retryTimer)return;
     clearTimeout(connectionAttemptTimer);connectionAttemptTimer=null;
     const failedConn=pendingConn;pendingConn=null;
     if(failedConn)failedConn.close();
     if(joined||retryTimer)return;
-    if(attempts>=1){resetJoin(lastConnectionIssue==='connection-timeout'
+    if(attempts>=maxConnectAttempts){resetJoin(lastConnectionIssue==='connection-timeout'
       ?"Could not connect directly to the teacher on this network. Try another Wi-Fi or mobile network."
-      :'Teacher room is not reachable yet. Verify the 6-character code and try again.');return}
-    retryTimer=setTimeout(()=>{retryTimer=null;connectToTeacher()},1000);
+      :'Room not found after '+maxConnectAttempts+' attempts. Ask the teacher to keep the waiting room open and confirm its current code.');return}
+    $('joinBtn').textContent='Retrying connection ('+(attempts+1)+'/'+maxConnectAttempts+')…';
+    retryTimer=setTimeout(()=>{retryTimer=null;connectToTeacher()},attempts*1000);
   };
   const connectToTeacher=()=>{
     if(joined||pendingConn||!peer||!peer.open)return;
-    if(attempts>=1){resetJoin(lastConnectionIssue==='connection-timeout'
+    if(attempts>=maxConnectAttempts){resetJoin(lastConnectionIssue==='connection-timeout'
       ?"Could not connect directly to the teacher on this network. Try another Wi-Fi or mobile network."
-      :'Teacher room is not reachable yet. Verify the 6-character code and try again.');return}
+      :'Room not found after '+maxConnectAttempts+' attempts. Ask the teacher to keep the waiting room open and confirm its current code.');return}
     attempts++;
     $('joinBtn').textContent='Connecting to teacher…';
     try{
@@ -915,6 +917,7 @@ $('joinBtn').onclick=async()=>{
       connectionAttemptTimer=setTimeout(()=>{
         if(!joined&&currentConn===pendingConn){
           console.warn('Student connection attempt timed out',attempts);
+          lastConnectionIssue='connection-timeout';
           retryConnection();
         }
       },15000);
