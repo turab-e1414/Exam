@@ -195,6 +195,10 @@ textarea{resize:vertical;min-height:74px}
   </div>
   <div class="glass panel">
     <div class="bar"><div><h2>MCQ questions</h2><p class="sub" style="margin:0">Students tap one option per question.</p></div></div>
+    <label class="l" for="mcqBulk">Add multiple MCQs at once</label>
+    <textarea id="mcqBulk" rows="5" placeholder="Capital of Bangladesh? | Dhaka | Chattogram | Khulna | Rajshahi | A"></textarea>
+    <p class="sub" style="margin:8px 0 0">One question per line: Question | Option A | Option B | Option C | Option D | Correct option (A/B/C/D)</p>
+    <div class="qadd-row"><button class="btn sm ghost" id="bulkAddM">Import MCQs</button></div>
     <div id="mcqList"></div>
     <div class="qadd-row"><button class="btn sm ghost" id="addM">＋ Add MCQ</button></div>
   </div>
@@ -372,6 +376,23 @@ function loadSavedQuestions(record){
   toast('Questions loaded. Open the waiting room to start a new exam with a fresh code.','ok');
 }
 $('addM').onclick=()=>addMcq(null,true);$('addW').onclick=()=>addW(null,true);
+$('bulkAddM').onclick=()=>{
+  const lines=$('mcqBulk').value.split(/\r?\n/),questions=[];
+  for(let i=0;i<lines.length;i++){
+    if(!lines[i].trim())continue;
+    const fields=lines[i].split('|').map(field=>field.trim());
+    if(fields.length!==6){toast('Line '+(i+1)+': use Question | A | B | C | D | correct option','bad');return}
+    if(fields.some(field=>!field)){toast('Line '+(i+1)+': fill the question, all four options, and correct option','bad');return}
+    const correct='ABCD'.indexOf(fields[5].toUpperCase());
+    if(correct<0){toast('Line '+(i+1)+': correct option must be A, B, C, or D','bad');return}
+    questions.push({q:fields[0],o:fields.slice(1,5),c:correct});
+  }
+  if(!questions.length){toast('Paste at least one MCQ line to import','bad');return}
+  questions.forEach(question=>addMcq(question));
+  $('mcqBulk').value='';
+  mcqList.lastElementChild.scrollIntoView({behavior:'smooth',block:'center'});
+  toast(questions.length+' MCQs added. Review them below.','ok');
+};
 addMcq();addW();
 
 function collect(){
