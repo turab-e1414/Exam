@@ -316,6 +316,14 @@ textarea{resize:vertical;min-height:74px}
 
 <script>
 const $=i=>document.getElementById(i);
+const iceServers=[
+  {urls:"stun:stun.relay.metered.ca:80"},
+  {urls:"turn:global.relay.metered.ca:80",username:"b334e8db50fc6b1cfd20b105",credential:"2MPY7SwTQs2IHjCK"},
+  {urls:"turn:global.relay.metered.ca:80?transport=tcp",username:"b334e8db50fc6b1cfd20b105",credential:"2MPY7SwTQs2IHjCK"},
+  {urls:"turn:global.relay.metered.ca:443",username:"b334e8db50fc6b1cfd20b105",credential:"2MPY7SwTQs2IHjCK"},
+  {urls:"turns:global.relay.metered.ca:443?transport=tcp",username:"b334e8db50fc6b1cfd20b105",credential:"2MPY7SwTQs2IHjCK"}
+];
+const PEER_OPTS={config:{iceServers}};
 const h=(t,a={},...k)=>{const e=document.createElement(t);for(const x in a){if(x==='class')e.className=a[x];else if(x.startsWith('on'))e.addEventListener(x.slice(2),a[x]);else e.setAttribute(x,a[x])}k.flat().forEach(c=>e.append(c instanceof Node?c:document.createTextNode(c)));return e};
 const show=id=>{document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===id));window.scrollTo(0,0)};
 const toast=(m,k)=>{const t=$('toast');t.textContent=m;t.className='show '+(k||'');clearTimeout(toast.x);toast.x=setTimeout(()=>t.className='',3400)};
@@ -586,7 +594,7 @@ function createRoom(){
   $('stN').textContent='0';$('stD').textContent='0';$('stS').textContent='Waiting';$('tTimer').textContent='--:--';
   $('startAll').style.display='inline-flex';$('endAll').style.display='none';
   $('signalStatus').textContent='Room signaling: connecting…';$('signalStatus').style.color='var(--ok)';$('signalRetry').style.display='none';
-  tp=new Peer(PRE+roomCode);
+  tp=new Peer(PRE+roomCode,PEER_OPTS);
   keepTeacherPeerAlive(tp);
   tp.on('error',err=>{if(err.type==='unavailable-id'){tp.destroy();createRoom()}else toast('Connection error: '+err.type,'bad')});
   tp.on('open',()=>{$('roomCode').textContent=roomCode;show('tRoom');queueSave()});
@@ -610,7 +618,7 @@ function restoreTeacherSession(record){
   $('startAll').style.display=roomStatus==='waiting'?'inline-flex':'none';
   $('endAll').style.display=roomStatus==='running'?'inline-flex':'none';
   show('tRoom');
-  tp=new Peer(PRE+roomCode);
+  tp=new Peer(PRE+roomCode,PEER_OPTS);
   keepTeacherPeerAlive(tp);
   tp.on('error',err=>toast(err.type==='unavailable-id'?'This exam is already open in another tab':'Connection error: '+err.type,'bad'));
   tp.on('open',()=>{});
@@ -970,7 +978,7 @@ $('joinBtn').onclick=async()=>{
   };
   const startStudentPeer=()=>{
     try{
-      const currentPeer=new Peer();peer=currentPeer;
+       const currentPeer=new Peer(PEER_OPTS);peer=currentPeer;
       currentPeer.on('open',()=>{if(peer===currentPeer)connectToTeacher()});
       currentPeer.on('disconnected',()=>{
         if(peer===currentPeer&&!currentPeer.destroyed&&currentPeer.disconnected){
@@ -1045,7 +1053,7 @@ $('checkResultBtn').onclick=()=>{
   };
   const timeout=setTimeout(()=>finish('Teacher room is not reachable. Ask the teacher to reopen this exam room.','bad'),15000);
   try{
-    checkPeer=new Peer();
+    checkPeer=new Peer(PEER_OPTS);
     checkPeer.on('open',()=>{
       if(completed)return;
       checkConn=checkPeer.connect(PRE+code,{reliable:true});
@@ -1499,6 +1507,23 @@ window.addEventListener('pagehide',()=>{
   clearTimeout(saveTimer);
   persistTeacherState().catch(err=>console.error('Could not save exam while leaving the page',err));
 });
+</script>
+<script>
+const baseMake=makeStudentResult,baseShow=showStudentResult,baseData=tData;
+makeStudentResult=state=>({...baseMake(state),mcqScore:null,graded:false,mcqReview:[]});
+showStudentResult=result=>{
+  baseShow(result);
+  if(result.mcqScore===null){
+    const cells=$('dSum').querySelectorAll('b');
+    cells[0].textContent='Waiting for teacher';
+    cells[2].textContent='Waiting for teacher';
+    $('dMsg').textContent='Your result is not complete yet.';
+  }
+};
+tData=(c,d)=>{
+  baseData(c,d);
+  if(d.t==='final')c.send({t:'result',result:students[c.peer].result});
+};
 </script>
 </body>
 </html>
