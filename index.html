@@ -111,6 +111,9 @@ textarea{resize:vertical;min-height:74px}
 .choice.sel{background:linear-gradient(135deg,rgba(124,92,255,.45),rgba(0,212,255,.25));border-color:var(--a);box-shadow:0 6px 24px rgba(124,92,255,.3)}
 .choice.sel .lt{background:var(--a)}
 .note{display:flex;gap:12px;padding:14px 16px;border-radius:14px;background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.3);color:#ffd48a;font-size:14px;margin-top:16px}
+.teacher-notice{padding:18px 20px;margin-bottom:20px;border:1px solid rgba(0,212,255,.45);border-radius:16px;background:linear-gradient(135deg,rgba(124,92,255,.22),rgba(0,212,255,.14));box-shadow:0 10px 35px rgba(0,0,0,.25)}
+.teacher-notice b{font-size:15px;color:#a8f0ff}
+.teacher-notice p{margin-top:6px;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere}
 .pip{position:fixed;right:14px;bottom:14px;width:118px;aspect-ratio:3/4;border-radius:16px;overflow:hidden;border:2px solid var(--ok);z-index:30;box-shadow:0 10px 40px rgba(0,0,0,.6);background:#000}
 .pip video{width:100%;height:100%;object-fit:cover}
 .pip i{position:absolute;top:7px;left:7px;font-style:normal;font-size:10px;font-weight:700;background:rgba(0,0,0,.65);padding:3px 8px;border-radius:99px;color:var(--ok)}
@@ -229,6 +232,20 @@ textarea{resize:vertical;min-height:74px}
   <div class="bar" style="margin-bottom:18px">
     <button class="btn" id="startAll">▶ Start exam for everyone</button>
     <button class="btn red" id="endAll" style="display:none">■ End exam now</button>
+    <div id="timeControls" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
+      <label class="l" for="timeAdjustMinutes" style="margin:0">Adjust minutes</label>
+      <input id="timeAdjustMinutes" type="number" min="1" max="180" step="1" value="1" style="width:90px;min-width:90px">
+      <button class="btn sm" id="addTimeBtn">＋ Add time</button>
+      <button class="btn sm ghost" id="reduceTimeBtn">− Reduce time</button>
+    </div>
+  </div>
+  <div class="glass panel" id="noticeControls" style="display:none;padding:16px;margin-bottom:18px">
+    <label class="l" for="teacherNotice">Notice for students</label>
+    <div style="display:flex;gap:10px;align-items:stretch;flex-wrap:wrap">
+      <textarea id="teacherNotice" rows="2" placeholder="Type a notice to show students during the exam" style="flex:1;min-width:240px;min-height:60px"></textarea>
+      <button class="btn sm" id="sendNoticeBtn">📢 Send notice</button>
+      <button class="btn sm ghost" id="clearNoticeBtn">Clear notice</button>
+    </div>
   </div>
   <div class="tiles" id="tiles"><div class="empty" id="emptyT">Waiting for students to join…</div></div>
 </section>
@@ -276,6 +293,10 @@ textarea{resize:vertical;min-height:74px}
       <span class="chip ok" id="exChip"><span class="pulse"></span>Monitored</span>
       <div class="timer" id="exTimer">00:00</div>
     </div>
+  </div>
+  <div id="studentNotice" class="teacher-notice" role="status" aria-live="polite" style="display:none">
+    <b>📢 Notice from your teacher</b>
+    <p id="studentNoticeText"></p>
   </div>
   <div id="mcqWrap"><h2 style="margin:6px 0 0">Part A · MCQ</h2><div id="exMcq"></div></div>
   <div id="wrWrap" style="margin-top:34px"><h2 style="margin:6px 0 0">Part B · Written</h2><p class="sub">Write each answer on paper and keep it in front of the camera.</p><div id="exW"></div>
@@ -424,7 +445,7 @@ function normalizeExam(value){
   };
 }
 
-let tp=null,exam=null,students={},started=false,tEnd=0,tTimer=null,openId=null,roomCode='',roomStatus='waiting';
+let tp=null,exam=null,students={},started=false,tEnd=0,tTimer=null,openId=null,roomCode='',roomStatus='waiting',currentNotice='';
 const STATE_DB='proctorx-teacher-state';
 let stateDbPromise=null,saveTimer=null;
 function openStateDB(){
@@ -440,7 +461,7 @@ function openStateDB(){
 function persistTeacherState(){
   if(!roomCode||!exam)return Promise.resolve();
   const record={
-    roomCode,exam,started,tEnd,status:roomStatus,updatedAt:Date.now(),
+    roomCode,exam,started,tEnd,status:roomStatus,notice:currentNotice,updatedAt:Date.now(),
     students:Object.values(students).map(s=>({
       id:s.id,studentId:s.studentId,name:s.name,state:s.state,online:s.online,warns:s.warns,
       mcq:s.mcq,photo:s.photo,photos:s.photos,written:s.written,writtenMarks:s.writtenMarks,
@@ -585,14 +606,14 @@ function createRoom(){
   if(tp&&!tp.destroyed){tp.destroy();tp=null}
   $('activeRoomWrap').style.display='none';
   const previousRoomCode=roomCode;
-  exam=e;students={};roomCode=newCode();
+  exam=e;students={};currentNotice='';$('teacherNotice').value='';roomCode=newCode();
   while(roomCode===previousRoomCode)roomCode=newCode();
   roomStatus='waiting';started=false;tEnd=0;
   clearInterval(tTimer);tTimer=null;
   $('tiles').innerHTML='';
   $('tiles').append(h('div',{class:'empty',id:'emptyT'},'Waiting for students to join…'));
   $('stN').textContent='0';$('stD').textContent='0';$('stS').textContent='Waiting';$('tTimer').textContent='--:--';
-  $('startAll').style.display='inline-flex';$('endAll').style.display='none';
+  $('startAll').style.display='inline-flex';$('endAll').style.display='none';$('timeControls').style.display='none';$('noticeControls').style.display='none';
   $('signalStatus').textContent='Room signaling: connecting…';$('signalStatus').style.color='var(--ok)';$('signalRetry').style.display='none';
   tp=new Peer(PRE+roomCode,PEER_OPTS);
   keepTeacherPeerAlive(tp);
@@ -601,7 +622,8 @@ function createRoom(){
   attachTeacherPeer();
 }
 function restoreTeacherSession(record){
-  exam=normalizeExam(record.exam);roomCode=record.roomCode;started=record.started;
+  exam=normalizeExam(record.exam);roomCode=record.roomCode;started=record.started;currentNotice=record.notice||'';
+  $('teacherNotice').value=currentNotice;
   tEnd=record.tEnd;roomStatus=record.status;
   if(roomStatus==='running'&&tEnd<=Date.now())roomStatus='finished';
   students={};$('tiles').innerHTML='';
@@ -617,6 +639,8 @@ function restoreTeacherSession(record){
   $('signalStatus').textContent='Room signaling: connecting…';$('signalStatus').style.color='var(--ok)';$('signalRetry').style.display='none';
   $('startAll').style.display=roomStatus==='waiting'?'inline-flex':'none';
   $('endAll').style.display=roomStatus==='running'?'inline-flex':'none';
+  $('timeControls').style.display=roomStatus==='running'?'flex':'none';
+  $('noticeControls').style.display=roomStatus==='running'?'block':'none';
   show('tRoom');
   tp=new Peer(PRE+roomCode,PEER_OPTS);
   keepTeacherPeerAlive(tp);
@@ -646,7 +670,7 @@ function getS(id){
   const s={id,studentId:'',name:'Joining…',state:'lobby',online:true,warns:0,mcq:[],photo:null,photos:[],written:null,writtenMarks:null,writtenFeedback:null,graded:false,result:null,log:[],tile,video,nm,sm,chip,stream:null,conn:null};
   students[id]=s;$('emptyT').style.display='none';$('tiles').append(tile);upd(s);return s;
 }
-function logS(s,m){s.log.unshift({t:new Date().toLocaleTimeString(),m});if(openId===s.id)refreshModal(s)}
+function logS(s,m){s.log.unshift({t:new Date().toLocaleString(),m});if(openId===s.id)refreshModal(s)}
 function score(s){let n=0;exam.mcq.forEach((q,i)=>{if(s.mcq&&s.mcq[i]===q.c)n++});return n}
 function normalizeName(name){return String(name||'').trim().toLocaleLowerCase()}
 function makeResult(s){
@@ -695,6 +719,7 @@ function tData(c,d){
       s.state='exam';logS(s,'Joined the exam after it started');
       const pub={title:exam.title,duration:exam.duration,mcq:exam.mcq.map(({q,o})=>({q,o})),written:exam.written,remainingMs};
       c.send({t:'start',exam:pub});
+      if(currentNotice)c.send({t:'notice',text:currentNotice});
     }else if(roomStatus==='ended'||roomStatus==='finished'){
       s.online=false;c.send({t:'closed'});upd(s);queueSave();return;
     }else{
@@ -714,20 +739,78 @@ $('startAll').onclick=()=>{
   started=true;roomStatus='running';tEnd=Date.now()+exam.duration*60000;
   const pub={title:exam.title,duration:exam.duration,mcq:exam.mcq.map(({q,o})=>({q,o})),written:exam.written};
   list.forEach(s=>{s.conn.send({t:'start',exam:pub});s.state='exam';upd(s);logS(s,'Exam started')});
-  $('stS').textContent='Running';$('startAll').style.display='none';$('endAll').style.display='inline-flex';
+  $('stS').textContent='Running';$('startAll').style.display='none';$('endAll').style.display='inline-flex';$('timeControls').style.display='flex';$('noticeControls').style.display='block';
   clearInterval(tTimer);tTimer=setInterval(updateTeacherTimer,500);queueSave();
 };
+$('sendNoticeBtn').onclick=()=>broadcastNotice(false);
+$('clearNoticeBtn').onclick=()=>broadcastNotice(true);
+function broadcastNotice(clear){
+  if(roomStatus!=='running'){toast('Notices can only be sent while the exam is running.','bad');return}
+  const text=clear?'':$('teacherNotice').value.trim();
+  if(!clear&&!text){toast('Type a notice before sending it.','bad');return}
+  currentNotice=text;
+  if(clear)$('teacherNotice').value='';
+  let sent=0,notNotified=0;
+  Object.values(students).forEach(s=>{
+    if(s.state!=='exam'&&s.state!=='away')return;
+    if(!s.conn||!s.conn.open||!s.online){notNotified++;return}
+    try{s.conn.send({t:'notice',text});sent++}
+    catch(err){notNotified++;console.error('Could not send the notice to '+s.name,err)}
+  });
+  queueSave();
+  if(clear&&notNotified)toast('Notice cleared; '+notNotified+' offline student(s) will see the clear when they rejoin.','bad');
+  else if(clear)toast('Notice cleared for students.','ok');
+  else if(!sent)toast('Notice saved. Students joining the running exam will see it.','ok');
+  else if(notNotified)toast('Notice sent to '+sent+' student(s); '+notNotified+' could not be notified.','bad');
+  else toast('Notice sent to '+sent+' student(s).','ok');
+}
+$('addTimeBtn').onclick=()=>adjustExamTime(1);
+$('reduceTimeBtn').onclick=()=>adjustExamTime(-1);
+function adjustExamTime(direction){
+  if(roomStatus!=='running'){toast('Time can only be adjusted while the exam is running.','bad');return}
+  const minutes=Number($('timeAdjustMinutes').value);
+  if(!Number.isInteger(minutes)||minutes<1||minutes>180){
+    toast('Enter a whole number of minutes from 1 to 180.','bad');
+    return;
+  }
+  const nextEnd=tEnd+direction*minutes*60000;
+  if(nextEnd<=Date.now()){
+    toast('The exam must have time remaining. Use “End exam now” to finish it.','bad');
+    return;
+  }
+  tEnd=nextEnd;
+  let notNotified=0;
+  Object.values(students).forEach(s=>{
+    if(s.state==='exam'||s.state==='away'){
+      if(!s.conn||!s.conn.open||!s.online){notNotified++;return}
+      try{s.conn.send({t:'time',remainingMs:Math.max(0,tEnd-Date.now())})}
+      catch(err){notNotified++;console.error('Could not send the adjusted exam time to '+s.name,err)}
+    }
+  });
+  updateTeacherTimer();
+  queueSave();
+  if(notNotified)toast('Time changed, but '+notNotified+' active student(s) could not be notified.','bad');
+  else toast((direction>0?'Added ':'Reduced ')+minutes+' minute'+(minutes===1?'':'s')+'.','ok');
+}
 $('endAll').onclick=()=>{
   Object.values(students).forEach(s=>s.conn&&s.online&&s.conn.send({t:'end'}));
-  roomStatus='ended';$('stS').textContent='Ended';clearInterval(tTimer);queueSave();toast('End signal sent to all students','ok');
+  roomStatus='ended';$('stS').textContent='Ended';$('timeControls').style.display='none';$('noticeControls').style.display='none';clearInterval(tTimer);queueSave();toast('End signal sent to all students','ok');
 };
 function updateTeacherTimer(){
   if(roomStatus!=='running')return;
   const remaining=(tEnd-Date.now())/1000;
   $('tTimer').textContent=fmt(remaining);
   if(remaining<=0){
+    let notNotified=0;
+    Object.values(students).forEach(s=>{
+      if(s.state!=='exam'&&s.state!=='away')return;
+      if(!s.conn||!s.conn.open||!s.online){notNotified++;return}
+      try{s.conn.send({t:'time-up'})}
+      catch(err){notNotified++;console.error('Could not send the time-up submission signal to '+s.name,err)}
+    });
     roomStatus='finished';$('stS').textContent='Finished';
-    $('endAll').style.display='none';clearInterval(tTimer);queueSave();
+    $('endAll').style.display='none';$('timeControls').style.display='none';$('noticeControls').style.display='none';clearInterval(tTimer);queueSave();
+    if(notNotified)toast(notNotified+' student(s) could not be notified to auto-submit.','bad');
   }
 }
 
@@ -739,8 +822,11 @@ function refreshModal(s){
   const b=$('mbox');b.innerHTML='';
   const v=h('video',{autoplay:'',playsinline:''});if(s.stream){v.srcObject=s.stream;v.play().catch(()=>{})}
   const st={lobby:'In lobby',exam:'Writing',away:'Away from exam',done:'Submitted',left:'Left exam'}[s.state];
+  const actions=h('div',{style:'display:flex;gap:8px'});
+  if(s.state!=='done'&&s.state!=='left')actions.append(h('button',{class:'btn sm red',onclick:()=>removeStudent(s)},'Remove student'));
+  actions.append(h('button',{class:'btn sm ghost',onclick:closeModal},'Close ✕'));
   b.append(
-    h('div',{class:'bar'},h('div',{},h('h2',{},s.name),h('span',{class:'chip '+(s.state==='away'||s.state==='left'?'bad':'ok')},st)),h('button',{class:'btn sm ghost',onclick:closeModal},'Close ✕')),
+    h('div',{class:'bar'},h('div',{},h('h2',{},s.name),h('span',{class:'chip '+(s.state==='away'||s.state==='left'?'bad':'ok')},st)),actions),
     v,
     h('div',{class:'stats'},
       h('div',{class:'glass stat'},h('small',{},'MCQ score'),h('div',{},exam.mcq.length?score(s)+' / '+exam.mcq.length:'—')),
@@ -762,8 +848,13 @@ function refreshModal(s){
   }
   if(exam.mcq.length&&(s.state==='done'||s.state==='left')){
     b.append(h('h3',{style:'margin-top:20px'},'MCQ review'));
-    exam.mcq.forEach((q,i)=>{const a=s.mcq?s.mcq[i]:undefined;const ok=a===q.c;
-      b.append(h('div',{class:'rv '+(ok?'good':'wrong')},'Q'+(i+1)+'. '+q.q,h('br'),'Student: '+(a>=0&&a!==undefined?LET[a]:'No answer')+'  ·  Correct: '+LET[q.c]))});
+    exam.mcq.forEach((q,i)=>{
+      const a=s.mcq?s.mcq[i]:undefined,answered=Number.isInteger(a)&&a>=0&&a<q.o.length,ok=answered&&a===q.c;
+      b.append(h('div',{class:'rv '+(ok?'good':'wrong')},
+        h('b',{},'Q'+(i+1)+'. '+q.q),h('br'),
+        'Student: '+(answered?LET[a]+'. '+q.o[a]:'No answer'),h('br'),
+        'Correct: '+LET[q.c]+'. '+q.o[q.c]));
+    });
   }
   if(exam.written.length&&(s.state==='done'||s.state==='left')){
     b.append(h('h3',{style:'margin-top:20px'},'Mark written answers'));
@@ -778,6 +869,19 @@ function refreshModal(s){
     b.append(h('button',{class:'btn',style:'margin-top:14px',onclick:()=>saveWrittenGrade(s)},s.graded?'Update marks & send result':'Save marks & send result'));
   }
   b.append(h('h3',{style:'margin-top:20px'},'Activity log'),h('div',{class:'log'},s.log.length?s.log.map(l=>h('div',{},l.t+' — '+l.m)):h('div',{},'No activity yet')));
+}
+function removeStudent(s){
+  if(!s||s.state==='done'||s.state==='left')return;
+  if(!window.confirm('Remove '+s.name+' from this exam?'))return;
+  const reason='Removed by teacher';
+  s.state='left';s.reason=reason;
+  logS(s,reason);
+  if(s.conn&&s.conn.open){
+    try{s.conn.send({t:'kick',reason})}
+    catch(err){console.error('Could not notify '+s.name+' that they were removed',err);toast('Student marked as removed, but the notification could not be sent.','bad')}
+  }
+  upd(s);queueSave();refreshModal(s);
+  toast(s.name+' was removed from the exam.','ok');
 }
 function saveWrittenGrade(s){
   try{
@@ -1013,6 +1117,14 @@ $('joinBtn').onclick=async()=>{
 function sData(d){
   if(d.t==='start')beginExam(d.exam);
   else if(d.t==='end'&&active)autoFinish('Teacher ended the exam');
+  else if(d.t==='time-up'&&active)autoFinish('Time is up');
+  else if(d.t==='time'&&active&&Number.isFinite(d.remainingMs)){endsAt=Date.now()+Math.max(0,d.remainingMs);tick()}
+  else if(d.t==='notice'&&active)showStudentNotice(d.text);
+  else if(d.t==='kick'){
+    const reason=d.reason||'Removed by teacher';
+    if(active)terminate(reason);
+    else rejectJoin('You were removed from this exam by the teacher.');
+  }
   else if(d.t==='closed'||d.t==='late')rejectJoin('This exam has ended and is no longer accepting students.');
   else if(d.t==='result'&&d.result){cacheStudentResult(d.result.roomCode||studentResultCode,d.result.name||studentResultName,d.result);showStudentResult(d.result)}
   else if(d.t==='resultPending')toast('The teacher has not graded this exam yet.','bad');
@@ -1088,6 +1200,7 @@ function beginExam(e){
   writtenPages=e.written.map(()=>[]);
   captureQuestionIndex=0;capturePageActive=false;
   $('finishExamBtn').style.display='none';
+  showStudentNotice('');
   if(fullscreenRequired&&!document.fullscreenElement){
     fullscreenRequired=false;
     toast('Fullscreen closed during camera setup; continuing without fullscreen lock.','bad');
@@ -1126,6 +1239,11 @@ function beginExam(e){
   active=true;
   if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>wake=l).catch(()=>{});
   clearInterval(tickId);tickId=setInterval(tick,250);
+}
+function showStudentNotice(message){
+  const text=String(message||'');
+  $('studentNoticeText').textContent=text;
+  $('studentNotice').style.display=text?'block':'none';
 }
 
 function awayNow(){
