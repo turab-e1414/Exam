@@ -338,11 +338,8 @@ textarea{resize:vertical;min-height:74px}
 <script>
 const $=i=>document.getElementById(i);
 const iceServers=[
-  {urls:"stun:stun.relay.metered.ca:80"},
-  {urls:"turn:global.relay.metered.ca:80",username:"b334e8db50fc6b1cfd20b105",credential:"2MPY7SwTQs2IHjCK"},
-  {urls:"turn:global.relay.metered.ca:80?transport=tcp",username:"b334e8db50fc6b1cfd20b105",credential:"2MPY7SwTQs2IHjCK"},
-  {urls:"turn:global.relay.metered.ca:443",username:"b334e8db50fc6b1cfd20b105",credential:"2MPY7SwTQs2IHjCK"},
-  {urls:"turns:global.relay.metered.ca:443?transport=tcp",username:"b334e8db50fc6b1cfd20b105",credential:"2MPY7SwTQs2IHjCK"}
+  {urls:"stun:stun.l.google.com:19302"},
+  {urls:["turn:free.expressturn.com:3478","turn:free.expressturn.com:3478?transport=tcp"],username:"000000002113734908",credential:"NcbsqyXS9fqYv4s02LkuXd0adyI="}
 ];
 const PEER_OPTS={config:{iceServers}};
 const h=(t,a={},...k)=>{const e=document.createElement(t);for(const x in a){if(x==='class')e.className=a[x];else if(x.startsWith('on'))e.addEventListener(x.slice(2),a[x]);else e.setAttribute(x,a[x])}k.flat().forEach(c=>e.append(c instanceof Node?c:document.createTextNode(c)));return e};
